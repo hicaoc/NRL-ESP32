@@ -52,24 +52,18 @@ constexpr uint8_t kLegacyConfigVersion8 = 8U;
 constexpr uint8_t kLegacyConfigVersion9 = 9U;
 constexpr uint8_t kMinChannel = 0U;
 constexpr uint8_t kMaxChannel = 7U;
-// ES8311 REG17 values >= 0xBB (187) enter an unstable digital-gain zone where
-// the ADC intermittently outputs all zeros (both with ALC off and when ALC
-// ramps internal gain up to MAXGAIN during silence or quiet input). Clamp
-// mic_volume to 0xBA (-2.5 dB) on boards whose mic ADC is the ES8311, while
-// keeping the full 0..255 range on ES7210 and ES8389 boards.
+// ES8311 REG17 ADC_VOLUME covers full 0..255 (-95.5 dB .. +32.0 dB, 0xBF = 0 dB).
 //
 // ES8311 REG16 ADC_SCALE: at ADC_OSR=0x10 (our 16 kHz clock table), the
 // datasheet (Rev 16.0 p.22) recommends ADC_SCALE=4 (+24 dB, REG16=0x24) as
 // unity-gain compensation for the CIC decimator.
 #if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311 && !NRL_HAS_ES7210
 #define NRL_ES8311_MIC_ADC 1
-constexpr uint8_t kMaxMicVolume = 0xBAU;
 #else
 #define NRL_ES8311_MIC_ADC 0
-constexpr uint8_t kMaxMicVolume = 255U;
 #endif
 #if NRL_BOARD == NRL_BOARD_BH4TDV || NRL_BOARD == NRL_BOARD_BH4TDV_2900W
-constexpr uint8_t kDefaultMicVolume = kMaxMicVolume;
+constexpr uint8_t kDefaultMicVolume = 0xBFU; // 191 = 0.0 dB unity digital gain
 constexpr uint8_t kDefaultLineOutVolume = 190U;
 // Radio line-level input (typically hundreds of mVpp): +12 dB PGA keeps full
 // scale near ~707 mVpp (vs ~178 mVpp at +24 dB) while ADC_SCALE=4 gives unity
@@ -77,7 +71,7 @@ constexpr uint8_t kDefaultLineOutVolume = 190U;
 constexpr uint8_t kDefaultAdcPgaGain = 4U;
 constexpr uint8_t kDefaultAdcScale = 4U;
 #elif NRL_ES8311_MIC_ADC
-constexpr uint8_t kDefaultMicVolume = kMaxMicVolume;
+constexpr uint8_t kDefaultMicVolume = 0xBFU; // 191 = 0.0 dB unity digital gain
 // REG32 DAC volume: 0xBF == 0 dB (unity digital gain). The FM8002E BTL power
 // amp then adds ~6 dB (typical Rf/Ri = 20k/20k in the BI4UMD / BH4TDV-RF
 // schematic) for a loud-but-headroomed speaker level.
@@ -783,9 +777,6 @@ static void normalizeConfig(void)
     s_config.daceq_b0 &= kDacEqCoefficientMask;
     s_config.daceq_b1 &= kDacEqCoefficientMask;
     s_config.daceq_a1 &= kDacEqCoefficientMask;
-    if (s_config.mic_volume > kMaxMicVolume) {
-        s_config.mic_volume = kMaxMicVolume;
-    }
     if (s_config.adc_pga_gain > 10U) {
         s_config.adc_pga_gain = 10U;
     }
@@ -1628,7 +1619,7 @@ bool EXTERNAL_RADIO_SetCallsignSsid(const uint8_t value, const bool persist)
 bool EXTERNAL_RADIO_SetMicVolume(const uint8_t value, const bool persist)
 {
     EXTERNAL_RADIO_Init();
-    s_config.mic_volume = value > kMaxMicVolume ? kMaxMicVolume : value;
+    s_config.mic_volume = value;
     applyAudioConfigToCodec();
     if (persist) {
         return savePersistedConfig();

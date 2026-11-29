@@ -59,7 +59,7 @@
     .eq-panel{border:1px solid var(--line);border-radius:8px;padding:12px;background:#f8fafc;}
     .eq-preset-form{display:flex;justify-content:flex-end;margin:0 0 10px;}
     .eq-control{margin:12px 0;}
-    .eq-row{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:12px;align-items:center;}
+    .eq-row{display:grid;grid-template-columns:minmax(0,1fr) 196px;gap:12px;align-items:center;}
     input.eq-slider{padding:0;min-height:32px;}
     input.eq-value{min-height:36px;font-size:13px;}
     input.auto-slider{padding:0;min-height:32px;}

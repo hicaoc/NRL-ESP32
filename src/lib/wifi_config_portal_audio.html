@@ -22,7 +22,7 @@
     </div>
   </div>
   <div class="grid">
-    <div class="subpanel"><h3 data-i18n="volume">Volume</h3><div class="subgrid">{{MIC_VOLUME_SLIDER}}{{MIC_PCM_GAIN_INPUT}}{{LINE_OUT_VOLUME_SLIDER}}</div></div>
+    <div class="subpanel"><h3 data-i18n="volume">Volume</h3><div class="subgrid">{{MIC_VOLUME_SLIDER}}{{ES8311_MIC_GAIN_SLIDERS}}{{MIC_PCM_GAIN_INPUT}}{{LINE_OUT_VOLUME_SLIDER}}</div></div>
     <div class="subpanel"><h3 data-i18n="audioProcessing">Audio Processing</h3><div class="subgrid">
       {{AEC_SECTION}}
       <div class="group-label span-2" data-i18n="vox">VOX</div>
@@ -60,7 +60,7 @@
       <div class="group-label span-2" data-i18n="input">Input</div>
       <form class="item-form" method="post" action="/save_nrl"><label data-i18n="dmic">DMIC</label><input type="hidden" name="adc_dmic_present" value="1"><label class="hint"><input type="checkbox" name="adc_dmic_enabled" value="1" onchange="submitSwitch(this)" {{ADC_DMIC_CHECKED}}><span data-i18n="dmicText">REG14 bit6 select DMIC from MIC1P</span></label></form>
       <form class="item-form" method="post" action="/save_nrl"><label data-i18n="micInput">MIC1P-MIC1N Input</label><input type="hidden" name="adc_linsel_present" value="1"><label class="hint"><input type="checkbox" name="adc_linsel" value="1" onchange="submitSwitch(this)" {{ADC_LINSEL_CHECKED}}><span data-i18n="micInputText">REG14 bit4 line input select</span></label></form>
-      {{ADC_PGA_GAIN_SLIDER}}{{ADC_RAMPRATE_SLIDER}}{{ADC_SCALE_SLIDER}}
+      {{ADC_RAMPRATE_SLIDER}}
       <form class="item-form" method="post" action="/save_nrl"><label data-i18n="dmicLatchSense">DMIC Latch Sense</label><input type="hidden" name="adc_dmic_sense_present" value="1"><label class="hint"><input type="checkbox" name="adc_dmic_sense" value="1" onchange="submitSwitch(this)" {{ADC_DMIC_SENSE_CHECKED}}><span data-i18n="dmicLatchSenseText">REG15 bit0 latch on negative edge</span></label></form>
       <form class="item-form" method="post" action="/save_nrl"><label data-i18n="adcSync">ADC Sync</label><input type="hidden" name="adc_sync_present" value="1"><label class="hint"><input type="checkbox" name="adc_sync" value="1" onchange="submitSwitch(this)" {{ADC_SYNC_CHECKED}}><span data-i18n="adcSyncText">REG16 bit5 standard audio clock</span></label></form>
       <form class="item-form" method="post" action="/save_nrl"><label data-i18n="adcInvert">ADC Invert</label><input type="hidden" name="adc_inv_present" value="1"><label class="hint"><input type="checkbox" name="adc_inv" value="1" onchange="submitSwitch(this)" {{ADC_INV_CHECKED}}><span data-i18n="adcInvertText">REG16 bit4 ADC polarity inverted</span></label></form>

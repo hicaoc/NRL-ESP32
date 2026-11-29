@@ -3,7 +3,7 @@
 <!-- @endtemplate -->
 
 <!-- @template AUTO_SLIDER -->
-<form class="item-form" method="post" action="/save_nrl"><label{{I18N_ATTR}}>{{LABEL}}</label><div class="eq-row"><input class="auto-slider" type="range" name="{{FIELD}}" min="{{MIN}}" max="{{MAX}}" step="1" value="{{VALUE}}" oninput="syncAutoSliderValue(this)" onpointerup="submitAutoSlider(this)" onchange="syncAutoSliderValue(this)"><input class="eq-value mono" type="number" value="{{VALUE}}" readonly tabindex="-1"></div></form>
+<form class="item-form" method="post" action="/save_nrl"><label{{I18N_ATTR}}>{{LABEL}}</label><div class="eq-row"><input class="auto-slider" type="range" name="{{FIELD}}" min="{{MIN}}" max="{{MAX}}" step="1" value="{{VALUE}}"{{FMT_ATTR}} oninput="syncAutoSliderValue(this)" onpointerup="submitAutoSlider(this)" onchange="syncAutoSliderValue(this)"><input class="eq-value mono" type="text" value="{{VALUE_TEXT}}" readonly tabindex="-1"></div></form>
 <!-- @endtemplate -->
 
 <!-- @template AUTO_NUMBER -->

@@ -234,17 +234,111 @@ static std::string buildDacEqSlider(const char *field_name,
     return html;
 }
 
+static std::string formatSliderValueText(const char *fmt, const uint32_t value)
+{
+    char buf[40] = {};
+    if (fmt == nullptr || fmt[0] == '\0') {
+        snprintf(buf, sizeof(buf), "%lu", static_cast<unsigned long>(value));
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_vol") == 0) {
+        // ES8311 REG17/REG32: 0x00=-95.5 dB, 0xBF(191)=0.0 dB, 0xFF(255)=+32.0 dB (0.5 dB/step).
+        const int tenths = (static_cast<int>(value) - 191) * 5;
+        const char sign = tenths > 0 ? '+' : (tenths < 0 ? '-' : ' ');
+        const int abs_t = tenths < 0 ? -tenths : tenths;
+        if (sign == ' ') {
+            snprintf(buf, sizeof(buf), "%lu (0.0 dB)", static_cast<unsigned long>(value));
+        } else {
+            snprintf(buf, sizeof(buf), "%lu (%c%d.%d dB)",
+                     static_cast<unsigned long>(value), sign, abs_t / 10, abs_t % 10);
+        }
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_pga") == 0) {
+        const unsigned db = static_cast<unsigned>(value) * 3u;
+        snprintf(buf, sizeof(buf), db == 0u ? "%lu (0 dB)" : "%lu (+%u dB)",
+                 static_cast<unsigned long>(value), db);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_scale") == 0) {
+        const unsigned db = static_cast<unsigned>(value) * 6u;
+        snprintf(buf, sizeof(buf), db == 0u ? "%lu (0 dB)" : "%lu (+%u dB)",
+                 static_cast<unsigned long>(value), db);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_ramp") == 0) {
+        if (value == 0u) {
+            return std::string("0 (off)");
+        }
+        const unsigned lrck = 1u << (value + 1u);
+        snprintf(buf, sizeof(buf), "%lu (0.25dB/%uLRCK)",
+                 static_cast<unsigned long>(value), lrck);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_win") == 0) {
+        const unsigned lrck = 1u << (value + 1u);
+        snprintf(buf, sizeof(buf), "%lu (0.25dB/%uLRCK)",
+                 static_cast<unsigned long>(value), lrck);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_lvl") == 0) {
+        static const char *const kLvlDb[16] = {
+            "-30.1", "-24.1", "-20.6", "-18.1", "-16.1", "-14.5", "-13.2", "-12.0",
+            "-11.0", "-10.1", "-9.3",  "-8.5",  "-7.8",  "-7.2",  "-6.6",  "-6.0"
+        };
+        const unsigned idx = value < 16u ? static_cast<unsigned>(value) : 15u;
+        snprintf(buf, sizeof(buf), "%lu (%s dBFS)",
+                 static_cast<unsigned long>(value), kLvlDb[idx]);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_amws") == 0) {
+        const unsigned smp = 2048u * (static_cast<unsigned>(value) + 1u);
+        const unsigned ms = 128u * (static_cast<unsigned>(value) + 1u);
+        snprintf(buf, sizeof(buf), "%lu (%usmp/%ums)",
+                 static_cast<unsigned long>(value), smp, ms);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_amng") == 0) {
+        static const int kNgDb[16] = {
+            -96, -90, -84, -78, -72, -66, -60, -54,
+            -51, -48, -45, -42, -39, -36, -33, -30
+        };
+        const unsigned idx = value < 16u ? static_cast<unsigned>(value) : 15u;
+        snprintf(buf, sizeof(buf), "%lu (%d dB)",
+                 static_cast<unsigned long>(value), kNgDb[idx]);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "es8311_amvol") == 0) {
+        const int db = -static_cast<int>(value) * 4;
+        snprintf(buf, sizeof(buf), "%lu (%d dB)",
+                 static_cast<unsigned long>(value), db);
+        return std::string(buf);
+    }
+    if (strcmp(fmt, "hex2") == 0) {
+        snprintf(buf, sizeof(buf), "%lu (0x%02X)",
+                 static_cast<unsigned long>(value), static_cast<unsigned>(value & 0xFFu));
+        return std::string(buf);
+    }
+    snprintf(buf, sizeof(buf), "%lu", static_cast<unsigned long>(value));
+    return std::string(buf);
+}
+
 static std::string buildAutoSubmitSlider(const char *field_name,
                                          const char *label,
                                          const char *i18n_key,
                                          const uint32_t min_value,
                                          const uint32_t max_value,
-                                         const uint32_t value)
+                                         const uint32_t value,
+                                         const char *fmt = "")
 {
     std::string html = std::string(kWifiConfigPortalAutoSliderTemplate);
     std::string i18n_attr;
     if (i18n_key != nullptr && i18n_key[0] != '\0') {
         i18n_attr = std::string(" data-i18n=\"") + i18n_key + "\"";
+    }
+    std::string fmt_attr;
+    if (fmt != nullptr && fmt[0] != '\0') {
+        fmt_attr = std::string(" data-fmt=\"") + fmt + "\"";
     }
     replaceToken(html, "{{I18N_ATTR}}", i18n_attr);
     replaceToken(html, "{{LABEL}}", label);
@@ -252,6 +346,8 @@ static std::string buildAutoSubmitSlider(const char *field_name,
     replaceToken(html, "{{MIN}}", fromU32(min_value));
     replaceToken(html, "{{MAX}}", fromU32(max_value));
     replaceToken(html, "{{VALUE}}", fromU32(value));
+    replaceToken(html, "{{FMT_ATTR}}", fmt_attr);
+    replaceToken(html, "{{VALUE_TEXT}}", formatSliderValueText(fmt, value));
     return html;
 }
 
@@ -509,23 +605,43 @@ std::string WifiConfigPortalView_BuildAudioSections(const ExternalRadioConfig *c
 #endif
     replaceToken(html, "{{HP_DRIVE_CHECKED}}", checkedAttr(config->hp_drive_enabled));
 #if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311 && !NRL_HAS_ES7210
-    replaceToken(html, "{{MIC_VOLUME_SLIDER}}", buildAutoSubmitSlider("mic_volume", "Mic Volume (0-186)", "micVolumeEs8311", 0u, 186u, config->mic_volume));
+    replaceToken(html, "{{MIC_VOLUME_SLIDER}}",
+                 buildAutoSubmitSlider("mic_volume",
+                                       "Mic Volume REG17 (0-255, -95.5..+32dB, 191=0dB)",
+                                       "micVolumeEs8311", 0u, 255u, config->mic_volume, "es8311_vol"));
+    replaceToken(html, "{{ES8311_MIC_GAIN_SLIDERS}}",
+                 buildAutoSubmitSlider("adc_pga_gain",
+                                       "ADC PGA Gain REG14 (0-10, 0..+30dB)",
+                                       "adcPgaGain", 0u, 10u, config->adc_pga_gain, "es8311_pga") +
+                 buildAutoSubmitSlider("adc_scale",
+                                       "ADC Gain Scale ADC_SCALE REG16 (0-7, 0..+42dB, rec 4=+24dB)",
+                                       "adcGainScale", 0u, 7u, config->adc_scale, "es8311_scale"));
 #else
-    replaceToken(html, "{{MIC_VOLUME_SLIDER}}", buildAutoSubmitSlider("mic_volume", "Mic Volume (0-255)", "micVolume", 0u, 255u, config->mic_volume));
+    replaceToken(html, "{{MIC_VOLUME_SLIDER}}",
+                 buildAutoSubmitSlider("mic_volume", "Mic Volume (0-255)", "micVolume", 0u, 255u, config->mic_volume));
+    replaceToken(html, "{{ES8311_MIC_GAIN_SLIDERS}}", std::string(""));
 #endif
     const std::string mic_pcm_gain = formatMicPcmGain(config->mic_pcm_gain_milli);
     replaceToken(html, "{{MIC_PCM_GAIN_INPUT}}",
                  buildAutoSubmitNumber("mic_pcm_gain", "Mic PCM Gain (0.1-5.0x)",
                                        "micPcmGain", "0.1", "5.0", "0.1",
                                        mic_pcm_gain.c_str()));
-    replaceToken(html, "{{LINE_OUT_VOLUME_SLIDER}}", buildAutoSubmitSlider("line_out_volume", "Line Out Volume (0-255)", "lineOutVolume", 0u, 255u, config->line_out_volume));
+#if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+    replaceToken(html, "{{LINE_OUT_VOLUME_SLIDER}}",
+                 buildAutoSubmitSlider("line_out_volume",
+                                       "Line Out Volume REG32 (0-255, -95.5..+32dB, 191=0dB)",
+                                       "lineOutVolumeEs8311", 0u, 255u, config->line_out_volume, "es8311_vol"));
+#else
+    replaceToken(html, "{{LINE_OUT_VOLUME_SLIDER}}",
+                 buildAutoSubmitSlider("line_out_volume", "Line Out Volume (0-255)", "lineOutVolume", 0u, 255u, config->line_out_volume));
+#endif
     replaceToken(html, "{{ADC_DMIC_CHECKED}}", checkedAttr(config->adc_dmic_enabled));
     replaceToken(html, "{{ADC_DMIC_VALUE}}", boolValue(config->adc_dmic_enabled));
     replaceToken(html, "{{ADC_LINSEL_CHECKED}}", checkedAttr(config->adc_linsel));
     replaceToken(html, "{{ADC_LINSEL_VALUE}}", boolValue(config->adc_linsel));
-    replaceToken(html, "{{ADC_PGA_GAIN_SLIDER}}", buildAutoSubmitSlider("adc_pga_gain", "ADC PGA Gain (0-10)", "adcPgaGain", 0u, 10u, config->adc_pga_gain));
-    replaceToken(html, "{{ADC_RAMPRATE_SLIDER}}", buildAutoSubmitSlider("adc_ramprate", "ADC VC Ramp Rate (0-15)", "adcRampRate", 0u, 15u, config->adc_ramprate));
-    replaceToken(html, "{{ADC_SCALE_SLIDER}}", buildAutoSubmitSlider("adc_scale", "ADC Gain Scale (0-7)", "adcGainScale", 0u, 7u, config->adc_scale));
+    replaceToken(html, "{{ADC_RAMPRATE_SLIDER}}",
+                 buildAutoSubmitSlider("adc_ramprate", "ADC VC Ramp Rate REG15 (0-15, 0=off)",
+                                       "adcRampRate", 0u, 15u, config->adc_ramprate, "es8311_ramp"));
     replaceToken(html, "{{ADC_DMIC_SENSE_CHECKED}}", checkedAttr(config->adc_dmic_sense));
     replaceToken(html, "{{ADC_SYNC_CHECKED}}", checkedAttr(config->adc_sync));
     replaceToken(html, "{{ADC_SYNC_VALUE}}", boolValue(config->adc_sync));
@@ -537,16 +653,32 @@ std::string WifiConfigPortalView_BuildAudioSections(const ExternalRadioConfig *c
     replaceToken(html, "{{ALC_ENABLED_VALUE}}", boolValue(config->alc_enabled));
     replaceToken(html, "{{ADC_AUTOMUTE_CHECKED}}", checkedAttr(config->adc_automute_enabled));
     replaceToken(html, "{{ADC_AUTOMUTE_ENABLED_VALUE}}", boolValue(config->adc_automute_enabled));
-    replaceToken(html, "{{ALC_WINSIZE_SLIDER}}", buildAutoSubmitSlider("alc_winsize", "ALC Window Size (0-15)", "alcWindowSize", 0u, 15u, config->alc_winsize));
-    replaceToken(html, "{{ALC_MAXLEVEL_SLIDER}}", buildAutoSubmitSlider("alc_maxlevel", "ALC Max Level (0-15)", "alcMaxLevel", 0u, 15u, config->alc_maxlevel));
-    replaceToken(html, "{{ALC_MINLEVEL_SLIDER}}", buildAutoSubmitSlider("alc_minlevel", "ALC Min Level (0-15)", "alcMinLevel", 0u, 15u, config->alc_minlevel));
-    replaceToken(html, "{{ADC_AUTOMUTE_WINSIZE_SLIDER}}", buildAutoSubmitSlider("adc_automute_winsize", "ADC Automute Window (0-15)", "adcAutomuteWindow", 0u, 15u, config->adc_automute_winsize));
-    replaceToken(html, "{{ADC_AUTOMUTE_NOISE_GATE_SLIDER}}", buildAutoSubmitSlider("adc_automute_noise_gate", "ADC Automute Noise Gate (0-15)", "adcAutomuteNoiseGate", 0u, 15u, config->adc_automute_noise_gate));
-    replaceToken(html, "{{ADC_AUTOMUTE_VOLUME_SLIDER}}", buildAutoSubmitSlider("adc_automute_volume", "ADC Automute Volume (0-7)", "adcAutomuteVolume", 0u, 7u, config->adc_automute_volume));
+    replaceToken(html, "{{ALC_WINSIZE_SLIDER}}",
+                 buildAutoSubmitSlider("alc_winsize", "ALC Window Size REG18 (0-15)",
+                                       "alcWindowSize", 0u, 15u, config->alc_winsize, "es8311_win"));
+    replaceToken(html, "{{ALC_MAXLEVEL_SLIDER}}",
+                 buildAutoSubmitSlider("alc_maxlevel", "ALC Max Level REG19 (0-15, -30.1..-6.0dBFS)",
+                                       "alcMaxLevel", 0u, 15u, config->alc_maxlevel, "es8311_lvl"));
+    replaceToken(html, "{{ALC_MINLEVEL_SLIDER}}",
+                 buildAutoSubmitSlider("alc_minlevel", "ALC Min Level REG19 (0-15, -30.1..-6.0dBFS)",
+                                       "alcMinLevel", 0u, 15u, config->alc_minlevel, "es8311_lvl"));
+    replaceToken(html, "{{ADC_AUTOMUTE_WINSIZE_SLIDER}}",
+                 buildAutoSubmitSlider("adc_automute_winsize", "ADC Automute Window REG1A (0-15)",
+                                       "adcAutomuteWindow", 0u, 15u, config->adc_automute_winsize, "es8311_amws"));
+    replaceToken(html, "{{ADC_AUTOMUTE_NOISE_GATE_SLIDER}}",
+                 buildAutoSubmitSlider("adc_automute_noise_gate", "ADC Automute Noise Gate REG1A (0-15, -96..-30dB)",
+                                       "adcAutomuteNoiseGate", 0u, 15u, config->adc_automute_noise_gate, "es8311_amng"));
+    replaceToken(html, "{{ADC_AUTOMUTE_VOLUME_SLIDER}}",
+                 buildAutoSubmitSlider("adc_automute_volume", "ADC Automute Volume REG1B (0-7, 0..-28dB)",
+                                       "adcAutomuteVolume", 0u, 7u, config->adc_automute_volume, "es8311_amvol"));
     replaceToken(html, "{{ADC_HPFS1}}", fromU32(config->adc_hpfs1));
     replaceToken(html, "{{ADC_HPFS2}}", fromU32(config->adc_hpfs2));
-    replaceToken(html, "{{ADC_HPFS1_SLIDER}}", buildAutoSubmitSlider("adc_hpfs1", "ADC HPF Stage 1 (0-31)", "adcHpfStage1", 0u, 31u, config->adc_hpfs1));
-    replaceToken(html, "{{ADC_HPFS2_SLIDER}}", buildAutoSubmitSlider("adc_hpfs2", "ADC HPF Stage 2 (0-31)", "adcHpfStage2", 0u, 31u, config->adc_hpfs2));
+    replaceToken(html, "{{ADC_HPFS1_SLIDER}}",
+                 buildAutoSubmitSlider("adc_hpfs1", "ADC HPF Stage 1 REG1B (0-31)",
+                                       "adcHpfStage1", 0u, 31u, config->adc_hpfs1, "hex2"));
+    replaceToken(html, "{{ADC_HPFS2_SLIDER}}",
+                 buildAutoSubmitSlider("adc_hpfs2", "ADC HPF Stage 2 REG1C (0-31)",
+                                       "adcHpfStage2", 0u, 31u, config->adc_hpfs2, "hex2"));
     replaceToken(html, "{{ADC_EQ_BYPASS_CHECKED}}", checkedAttr(config->adc_eq_bypass));
     replaceToken(html, "{{ADC_EQ_BYPASS_VALUE}}", boolValue(config->adc_eq_bypass));
     replaceToken(html, "{{ADC_HPF_CHECKED}}", checkedAttr(config->adc_hpf));
@@ -559,10 +691,18 @@ std::string WifiConfigPortalView_BuildAudioSections(const ExternalRadioConfig *c
     replaceToken(html, "{{ADCEQ_B1_SLIDER}}", buildDacEqSlider("adceq_b1", "ADCEQ B1 (REG29-2C)", "adceqB1", config->adceq_b1));
     replaceToken(html, "{{ADCEQ_B2_SLIDER}}", buildDacEqSlider("adceq_b2", "ADCEQ B2 (REG2D-30)", "adceqB2", config->adceq_b2));
     replaceToken(html, "{{DRC_CHECKED}}", checkedAttr(config->drc_enabled));
-    replaceToken(html, "{{DRC_WINSIZE_SLIDER}}", buildAutoSubmitSlider("drc_winsize", "DRC Window Size (0-15)", "drcWindowSize", 0u, 15u, config->drc_winsize));
-    replaceToken(html, "{{DRC_MAXLEVEL_SLIDER}}", buildAutoSubmitSlider("drc_maxlevel", "DRC Max Level (0-15)", "drcMaxLevel", 0u, 15u, config->drc_maxlevel));
-    replaceToken(html, "{{DRC_MINLEVEL_SLIDER}}", buildAutoSubmitSlider("drc_minlevel", "DRC Min Level (0-15)", "drcMinLevel", 0u, 15u, config->drc_minlevel));
-    replaceToken(html, "{{DAC_RAMPRATE_SLIDER}}", buildAutoSubmitSlider("dac_ramprate", "DAC Ramp Rate (0-15)", "dacRampRate", 0u, 15u, config->dac_ramprate));
+    replaceToken(html, "{{DRC_WINSIZE_SLIDER}}",
+                 buildAutoSubmitSlider("drc_winsize", "DRC Window Size REG34 (0-15)",
+                                       "drcWindowSize", 0u, 15u, config->drc_winsize, "es8311_win"));
+    replaceToken(html, "{{DRC_MAXLEVEL_SLIDER}}",
+                 buildAutoSubmitSlider("drc_maxlevel", "DRC Max Level REG35 (0-15, -30.1..-6.0dBFS)",
+                                       "drcMaxLevel", 0u, 15u, config->drc_maxlevel, "es8311_lvl"));
+    replaceToken(html, "{{DRC_MINLEVEL_SLIDER}}",
+                 buildAutoSubmitSlider("drc_minlevel", "DRC Min Level REG35 (0-15, -30.1..-6.0dBFS)",
+                                       "drcMinLevel", 0u, 15u, config->drc_minlevel, "es8311_lvl"));
+    replaceToken(html, "{{DAC_RAMPRATE_SLIDER}}",
+                 buildAutoSubmitSlider("dac_ramprate", "DAC Ramp Rate REG37 (0-15, 0=off)",
+                                       "dacRampRate", 0u, 15u, config->dac_ramprate, "es8311_ramp"));
     replaceToken(html, "{{DAC_EQ_BYPASS_CHECKED}}", checkedAttr(config->dac_eq_bypass));
     replaceToken(html, "{{DACEQ_B0_SLIDER}}", buildDacEqSlider("daceq_b0", "DACEQ B0 (REG38-3B)", "daceqB0", config->daceq_b0));
     replaceToken(html, "{{DACEQ_B1_SLIDER}}", buildDacEqSlider("daceq_b1", "DACEQ B1 (REG3C-3F)", "daceqB1", config->daceq_b1));

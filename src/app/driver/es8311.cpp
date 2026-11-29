@@ -90,13 +90,10 @@ enum : uint8_t {
 
 constexpr uint8_t kEs8311ClockEnableAll = 0x3F;
 constexpr uint8_t kDefaultAdcRamprate = 0x04;
-// Field-verified ES8311 erratum: REG17 values >= 0xBB (187) enter an unstable
-// digital-gain zone where the ADC intermittently outputs all zeros (both with
-// ALC off and when ALC ramps internal gain up to MAXGAIN during silence or
-// quiet input). Clamping REG17 at 0xBA (-2.5 dB) keeps the ADC out of that
-// cliff while leaving full analog PGA + ADC_SCALE + software PCM gain headroom.
-constexpr uint8_t kEs8311AdcVolumeMax = 0xBAU;
-constexpr uint8_t kEs8311AdcVolumeDefault = kEs8311AdcVolumeMax;
+// REG17 ADC digital volume: 0x00=-95.5 dB .. 0xBF=0 dB .. 0xFF=+32.0 dB
+// (0.5 dB/step). Default to 0xBF (191 = 0 dB unity digital gain), matching
+// ESP-ADF es8311_start() and leaving full 0..255 datasheet range available.
+constexpr uint8_t kEs8311AdcVolumeDefault = 0xBFU;
 // REG32 DAC volume: 0xBF == 0 dB (unity digital gain). Previous default of
 // 180 (0xB4 == -5.5 dB) made the speaker quieter than necessary with the
 // FM8002E BTL power amp (gain ~6 dB in the typical BI4UMD / BH4TDV-RF schematic).
@@ -478,7 +475,7 @@ static uint8_t es8311_adc_reg16(void) {
 }
 
 static uint8_t es8311_adc_reg17(void) {
-    return s_mic_volume > kEs8311AdcVolumeMax ? kEs8311AdcVolumeMax : s_mic_volume;
+    return s_mic_volume;
 }
 
 static uint8_t es8311_adc_reg18(void) {

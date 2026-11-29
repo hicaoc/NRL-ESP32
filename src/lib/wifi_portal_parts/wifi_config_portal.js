@@ -75,9 +75,10 @@ const translations = {
         hpDriveText: 'Enable headphone output drive (REG13 HPSW)',
         audio: 'Audio',
         micVolume: 'Mic Volume (0-255)',
-        micVolumeEs8311: 'Mic Volume (0-186)',
+        micVolumeEs8311: 'Mic Volume REG17 (0-255, -95.5..+32dB, 191=0dB)',
         micPcmGain: 'Mic PCM Gain (0.1-5.0x)',
         lineOutVolume: 'Line Out Volume (0-255)',
+        lineOutVolumeEs8311: 'Line Out Volume REG32 (0-255, -95.5..+32dB, 191=0dB)',
         volume: 'Volume',
         audioProcessing: 'Audio Processing',
         adc: 'ADC',
@@ -99,9 +100,9 @@ const translations = {
         dmicText: 'REG14 bit6 select DMIC from MIC1P',
         micInput: 'MIC1P-MIC1N Input',
         micInputText: 'REG14 bit4 line input select',
-        adcPgaGain: 'ADC PGA Gain (0-10)',
-        adcRampRate: 'ADC VC Ramp Rate (0-15)',
-        adcGainScale: 'ADC Gain Scale (0-7)',
+        adcPgaGain: 'ADC PGA Gain REG14 (0-10, 0..+30dB)',
+        adcRampRate: 'ADC VC Ramp Rate REG15 (0-15, 0=off)',
+        adcGainScale: 'ADC Gain Scale ADC_SCALE REG16 (0-7, 0..+42dB, rec 4=+24dB)',
         dmicLatchSense: 'DMIC Latch Sense',
         dmicLatchSenseText: 'REG15 bit0 latch on negative edge',
         adcSync: 'ADC Sync',
@@ -115,15 +116,15 @@ const translations = {
         alcEnableText: 'REG18 bit7 auto level control',
         adcAutomuteEnable: 'ADC Automute Enable',
         adcAutomuteEnableText: 'REG18 bit6 automute',
-        alcWindowSize: 'ALC Window Size (0-15)',
-        alcMaxLevel: 'ALC Max Level (0-15)',
-        alcMinLevel: 'ALC Min Level (0-15)',
-        adcAutomuteWindow: 'ADC Automute Window (0-15)',
-        adcAutomuteNoiseGate: 'ADC Automute Noise Gate (0-15)',
-        adcAutomuteVolume: 'ADC Automute Volume (0-7)',
+        alcWindowSize: 'ALC Window Size REG18 (0-15)',
+        alcMaxLevel: 'ALC Max Level REG19 (0-15, -30.1..-6.0dBFS)',
+        alcMinLevel: 'ALC Min Level REG19 (0-15, -30.1..-6.0dBFS)',
+        adcAutomuteWindow: 'ADC Automute Window REG1A (0-15)',
+        adcAutomuteNoiseGate: 'ADC Automute Noise Gate REG1A (0-15, -96..-30dB)',
+        adcAutomuteVolume: 'ADC Automute Volume REG1B (0-7, 0..-28dB)',
         hpfEq: 'HPF / EQ',
-        adcHpfStage1: 'ADC HPF Stage 1 (0-31)',
-        adcHpfStage2: 'ADC HPF Stage 2 (0-31)',
+        adcHpfStage1: 'ADC HPF Stage 1 REG1B (0-31)',
+        adcHpfStage2: 'ADC HPF Stage 2 REG1C (0-31)',
         adcEqBypass: 'ADC EQ Bypass',
         adcEqBypassText: 'REG1C bit6 bypass ADC EQ',
         adcDynamicHpf: 'ADC Dynamic HPF',
@@ -138,10 +139,10 @@ const translations = {
         output: 'Output',
         drcEnable: 'ES8311 DRC Enable',
         drcEnableText: 'Enable DAC DRC (REG34 bit7)',
-        drcWindowSize: 'DRC Window Size (0-15)',
-        drcMaxLevel: 'DRC Max Level (0-15)',
-        drcMinLevel: 'DRC Min Level (0-15)',
-        dacRampRate: 'DAC Ramp Rate (0-15)',
+        drcWindowSize: 'DRC Window Size REG34 (0-15)',
+        drcMaxLevel: 'DRC Max Level REG35 (0-15, -30.1..-6.0dBFS)',
+        drcMinLevel: 'DRC Min Level REG35 (0-15, -30.1..-6.0dBFS)',
+        dacRampRate: 'DAC Ramp Rate REG37 (0-15, 0=off)',
         dacEqBypass: 'DAC EQ Bypass',
         dacEqBypassText: 'Bypass DAC EQ (REG37 bit3)',
         dacEqCoefficients: 'DAC EQ Coefficients',
@@ -425,9 +426,10 @@ const translations = {
         hpDriveText: '启用耳机输出驱动 (REG13 HPSW)',
         audio: '音频',
         micVolume: '麦克风音量 (0-255)',
-        micVolumeEs8311: '麦克风音量 (0-186)',
+        micVolumeEs8311: '麦克风音量 REG17 (0-255, -95.5~+32dB, 191=0dB)',
         micPcmGain: '麦克风 PCM 增益 (0.1-5.0 倍)',
         lineOutVolume: '线路输出音量 (0-255)',
+        lineOutVolumeEs8311: '线路输出音量 REG32 (0-255, -95.5~+32dB, 191=0dB)',
         volume: '音量',
         audioProcessing: '音频处理',
         adc: 'ADC 输入',
@@ -449,9 +451,9 @@ const translations = {
         dmicText: 'REG14 bit6 从 MIC1P 选择 DMIC',
         micInput: 'MIC1P-MIC1N 输入',
         micInputText: 'REG14 bit4 选择线路输入',
-        adcPgaGain: 'ADC PGA 增益 (0-10)',
-        adcRampRate: 'ADC 音量爬升速率 (0-15)',
-        adcGainScale: 'ADC 增益缩放 (0-7)',
+        adcPgaGain: 'ADC 模拟增益 PGA REG14 (0-10, 0~+30dB)',
+        adcRampRate: 'ADC 音量爬升速率 REG15 (0-15, 0=关闭)',
+        adcGainScale: 'ADC 增益缩放 ADC_SCALE REG16 (0-7, 0~+42dB, 推荐4=+24dB)',
         dmicLatchSense: 'DMIC 锁存边沿',
         dmicLatchSenseText: 'REG15 bit0 负边沿锁存',
         adcSync: 'ADC 同步',
@@ -465,15 +467,15 @@ const translations = {
         alcEnableText: 'REG18 bit7 自动电平控制',
         adcAutomuteEnable: '启用 ADC 自动静音',
         adcAutomuteEnableText: 'REG18 bit6 自动静音',
-        alcWindowSize: 'ALC 窗口大小 (0-15)',
-        alcMaxLevel: 'ALC 最大电平 (0-15)',
-        alcMinLevel: 'ALC 最小电平 (0-15)',
-        adcAutomuteWindow: 'ADC 自动静音窗口 (0-15)',
-        adcAutomuteNoiseGate: 'ADC 自动静音噪声门限 (0-15)',
-        adcAutomuteVolume: 'ADC 自动静音音量 (0-7)',
+        alcWindowSize: 'ALC 窗口大小 REG18 (0-15)',
+        alcMaxLevel: 'ALC 目标上限 REG19 (0-15, -30.1~-6.0dBFS)',
+        alcMinLevel: 'ALC 目标下限 REG19 (0-15, -30.1~-6.0dBFS)',
+        adcAutomuteWindow: 'ADC 自动静音窗口 REG1A (0-15)',
+        adcAutomuteNoiseGate: 'ADC 自动静音门限 REG1A (0-15, -96~-30dB)',
+        adcAutomuteVolume: 'ADC 自动静音衰减 REG1B (0-7, 0~-28dB)',
         hpfEq: '高通滤波 / EQ',
-        adcHpfStage1: 'ADC 高通滤波 1 级 (0-31)',
-        adcHpfStage2: 'ADC 高通滤波 2 级 (0-31)',
+        adcHpfStage1: 'ADC 高通滤波 1 级 REG1B (0-31)',
+        adcHpfStage2: 'ADC 高通滤波 2 级 REG1C (0-31)',
         adcEqBypass: '旁路 ADC EQ',
         adcEqBypassText: 'REG1C bit6 旁路 ADC EQ',
         adcDynamicHpf: 'ADC 动态高通滤波',
@@ -488,10 +490,10 @@ const translations = {
         output: '输出',
         drcEnable: '启用 ES8311 DRC',
         drcEnableText: '启用 DAC DRC (REG34 bit7)',
-        drcWindowSize: 'DRC 窗口大小 (0-15)',
-        drcMaxLevel: 'DRC 最大电平 (0-15)',
-        drcMinLevel: 'DRC 最小电平 (0-15)',
-        dacRampRate: 'DAC 爬升速率 (0-15)',
+        drcWindowSize: 'DRC 窗口大小 REG34 (0-15)',
+        drcMaxLevel: 'DRC 目标上限 REG35 (0-15, -30.1~-6.0dBFS)',
+        drcMinLevel: 'DRC 目标下限 REG35 (0-15, -30.1~-6.0dBFS)',
+        dacRampRate: 'DAC 爬升速率 REG37 (0-15, 0=关闭)',
         dacEqBypass: '旁路 DAC EQ',
         dacEqBypassText: '旁路 DAC EQ (REG37 bit3)',
         dacEqCoefficients: 'DAC EQ 系数',
@@ -815,8 +817,7 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
             input.value = value;
           }
           if (input.classList.contains('auto-slider')) {
-            const box = input.parentElement.querySelector('.eq-value');
-            if (box) box.value = input.value;
+            syncAutoSliderValue(input);
           } else if (input.classList.contains('eq-slider')) {
             syncEqValue(input);
           }
@@ -1148,9 +1149,60 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       postAndApply(form).then((reply) => flashButtonFeedback(button, reply && reply.ok));
     };
 
+    const kEs8311LvlDb = [
+      '-30.1', '-24.1', '-20.6', '-18.1', '-16.1', '-14.5', '-13.2', '-12.0',
+      '-11.0', '-10.1', '-9.3',  '-8.5',  '-7.8',  '-7.2',  '-6.6',  '-6.0',
+    ];
+    const kEs8311AmNgDb = [
+      -96, -90, -84, -78, -72, -66, -60, -54,
+      -51, -48, -45, -42, -39, -36, -33, -30,
+    ];
+
+    function formatAutoSliderValue(slider) {
+      const v = Number(slider.value);
+      const fmt = slider.dataset ? (slider.dataset.fmt || '') : '';
+      if (!Number.isFinite(v) || !fmt) return String(slider.value);
+      if (fmt === 'es8311_vol') {
+        const db = (v - 191) * 0.5;
+        return v + ' (' + (db > 0 ? '+' : '') + db.toFixed(1) + ' dB)';
+      }
+      if (fmt === 'es8311_pga') {
+        const db = v * 3;
+        return v + ' (' + (db > 0 ? '+' : '') + db + ' dB)';
+      }
+      if (fmt === 'es8311_scale') {
+        const db = v * 6;
+        return v + ' (' + (db > 0 ? '+' : '') + db + ' dB)';
+      }
+      if (fmt === 'es8311_ramp') {
+        return v === 0 ? '0 (off)' : v + ' (0.25dB/' + (1 << (v + 1)) + 'LRCK)';
+      }
+      if (fmt === 'es8311_win') {
+        return v + ' (0.25dB/' + (1 << (v + 1)) + 'LRCK)';
+      }
+      if (fmt === 'es8311_lvl') {
+        const idx = Math.max(0, Math.min(15, Math.round(v)));
+        return v + ' (' + kEs8311LvlDb[idx] + ' dBFS)';
+      }
+      if (fmt === 'es8311_amws') {
+        return v + ' (' + (2048 * (v + 1)) + 'smp/' + (128 * (v + 1)) + 'ms)';
+      }
+      if (fmt === 'es8311_amng') {
+        const idx = Math.max(0, Math.min(15, Math.round(v)));
+        return v + ' (' + kEs8311AmNgDb[idx] + ' dB)';
+      }
+      if (fmt === 'es8311_amvol') {
+        return v + ' (' + (-v * 4) + ' dB)';
+      }
+      if (fmt === 'hex2') {
+        return v + ' (0x' + (v & 0xFF).toString(16).toUpperCase().padStart(2, '0') + ')';
+      }
+      return String(slider.value);
+    }
+
     function syncAutoSliderValue(slider) {
       const box = slider.parentElement.querySelector('.eq-value');
-      if (box) box.value = slider.value;
+      if (box) box.value = formatAutoSliderValue(slider);
     }
 
     function submitAutoSlider(slider) {
@@ -1507,6 +1559,9 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
         expert.checked = false;
         toggleAudioExpert(false);
       }
+      document.querySelectorAll('input.auto-slider').forEach((slider) => {
+        syncAutoSliderValue(slider);
+      });
       document.querySelectorAll('[data-max-utf8-bytes]').forEach((input) => {
         enforceUtf8ByteLimit(input);
         input.addEventListener('input', () => enforceUtf8ByteLimit(input));
