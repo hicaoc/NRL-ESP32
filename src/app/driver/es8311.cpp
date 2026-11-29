@@ -191,9 +191,11 @@ static bool s_adc_ramclr = false;
 // ADC_SCALE = 4 (+24 dB): ES8311 datasheet Rev 16.0 recommended unity-gain
 // compensation for ADC_OSR = 0x10 (REG03 = 0x10), matching ESP-ADF REG16=0x24.
 static uint8_t s_adc_scale = 4U;
-// ALC enabled by default: boosts quiet talkers up to MINLEVEL and compresses
-// loud input down to MAXLEVEL, so the mic is neither too quiet nor clipping.
-static bool s_alc_enabled = true;
+// ALC disabled by default (mirroring DAC DRC): when ALC_EN=1, ES8311 REG17
+// acts as ALC MAXGAIN rather than a linear digital volume control, making
+// mic_volume appear unresponsive once input is above ALC_MINLEVEL. ALC remains
+// available in Expert Mode.
+static bool s_alc_enabled = false;
 static bool s_adc_automute_enabled = false;
 // Fast attack/release: 0.25 dB / 8 LRCK ~= 0.5 ms at 16 kHz -- tracks speech
 // transients without pumping.
@@ -519,16 +521,21 @@ static bool es8311_write_adceq_coeff(const uint8_t first_reg, const uint32_t val
            es8311_write_reg(static_cast<uint8_t>(first_reg + 3U), static_cast<uint8_t>(coeff & 0xFFu));
 }
 
-static bool es8311_apply_adc_config(void) {
-    return es8311_write_reg(ES8311_REG14_SYSTEM, es8311_adc_reg14()) &&
-           es8311_write_reg(ES8311_REG15_ADC, es8311_adc_reg15()) &&
-           es8311_write_reg(ES8311_REG16_ADC, es8311_adc_reg16()) &&
-           es8311_write_reg(ES8311_REG18_ADC, es8311_adc_reg18()) &&
-           es8311_write_reg(ES8311_REG19_ADC, es8311_adc_reg19()) &&
-           es8311_write_reg(ES8311_REG1A_ADC, es8311_adc_reg1a()) &&
-           es8311_write_reg(ES8311_REG1B_ADC, es8311_adc_reg1b()) &&
-           es8311_write_reg(ES8311_REG1C_ADC, es8311_adc_reg1c()) &&
-           es8311_write_adceq_coeff(ES8311_REG1D_ADCEQ, s_adceq_b0) &&
+static bool es8311_apply_adc_core_config(void) {
+    bool ok = true;
+    ok &= es8311_write_reg(ES8311_REG14_SYSTEM, es8311_adc_reg14());
+    ok &= es8311_write_reg(ES8311_REG15_ADC, es8311_adc_reg15());
+    ok &= es8311_write_reg(ES8311_REG16_ADC, es8311_adc_reg16());
+    ok &= es8311_write_reg(ES8311_REG18_ADC, es8311_adc_reg18());
+    ok &= es8311_write_reg(ES8311_REG19_ADC, es8311_adc_reg19());
+    ok &= es8311_write_reg(ES8311_REG1A_ADC, es8311_adc_reg1a());
+    ok &= es8311_write_reg(ES8311_REG1B_ADC, es8311_adc_reg1b());
+    ok &= es8311_write_reg(ES8311_REG1C_ADC, es8311_adc_reg1c());
+    return ok;
+}
+
+static bool es8311_apply_adceq_coefficients(void) {
+    return es8311_write_adceq_coeff(ES8311_REG1D_ADCEQ, s_adceq_b0) &&
            es8311_write_adceq_coeff(static_cast<uint8_t>(ES8311_REG1D_ADCEQ + 4U), s_adceq_a1) &&
            es8311_write_adceq_coeff(static_cast<uint8_t>(ES8311_REG1D_ADCEQ + 8U), s_adceq_a2) &&
            es8311_write_adceq_coeff(static_cast<uint8_t>(ES8311_REG1D_ADCEQ + 12U), s_adceq_b1) &&
@@ -711,8 +718,8 @@ static bool es8311_configure_codec(void) {
     }
     // Program REG14..REG1C (including ALC_EN in REG18) BEFORE REG17 so the
     // ADC never runs a boot window with an unconfigured ALC state and REG17.
-    if (!es8311_apply_adc_config()) {
-        ESP_LOGI(TAG, "REG15 ADC ramp rate failed");
+    if (!es8311_apply_adc_core_config() || !es8311_apply_adceq_coefficients()) {
+        ESP_LOGI(TAG, "ADC core/EQ config failed");
         return false;
     }
     if (!es8311_write_reg(ES8311_REG17_ADC, es8311_adc_reg17())) {
@@ -1058,17 +1065,27 @@ extern "C" bool ES8311_ApplyAudioConfig(const uint8_t mic_volume,
         return true;
     }
 
-    const bool ok =
+    // Apply independent register groups without short-circuiting so a transient
+    // I2C NAK in DAC/DRC/EQ writes cannot skip ADC core or REG17 volume writes,
+    // and skip 32 bytes of EQ coefficient traffic whenever EQ is bypassed.
+    const bool dac_ok =
         es8311_config_dac_output_path(kEs8311PowerUpDac,
                                       es8311_output_drive_reg(),
                                       kEs8311DacUnmute,
-                                      s_line_out_volume) &&
-        es8311_apply_drc_config() &&
-        es8311_apply_daceq_coefficients() &&
-        es8311_apply_adc_config() &&
-        es8311_write_reg(ES8311_REG17_ADC, es8311_adc_reg17());
+                                      s_line_out_volume);
+    const bool drc_ok = es8311_apply_drc_config();
+    const bool daceq_ok = s_dac_eq_bypass ? true : es8311_apply_daceq_coefficients();
+    const bool adc_core_ok = es8311_apply_adc_core_config();
+    const bool adceq_ok = s_adc_eq_bypass ? true : es8311_apply_adceq_coefficients();
+    const uint8_t reg17 = es8311_adc_reg17();
+    const bool reg17_ok = es8311_write_reg(ES8311_REG17_ADC, reg17);
+    const bool ok = dac_ok && drc_ok && daceq_ok && adc_core_ok && adceq_ok && reg17_ok;
     if (!ok) {
-        ESP_LOGI(TAG, "audio config apply failed");
+        ESP_LOGW(TAG,
+                 "audio config apply failed (dac=%u drc=%u daceq=%u adc=%u adceq=%u reg17[0x%02X]=%u)",
+                 dac_ok ? 1u : 0u, drc_ok ? 1u : 0u, daceq_ok ? 1u : 0u,
+                 adc_core_ok ? 1u : 0u, adceq_ok ? 1u : 0u,
+                 static_cast<unsigned>(reg17), reg17_ok ? 1u : 0u);
     }
     return ok;
 }

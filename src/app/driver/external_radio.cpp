@@ -40,7 +40,7 @@ portMUX_TYPE s_wifi_profile_lock = portMUX_INITIALIZER_UNLOCKED;
 constexpr const char *kConfigNvsNamespace = "device_config";
 constexpr const char *kConfigNvsKey = "config";
 constexpr uint32_t kConfigMagic = 0x58455655U;
-constexpr uint8_t kConfigVersion = 9U;
+constexpr uint8_t kConfigVersion = 10U;
 constexpr uint8_t kLegacyConfigVersion1 = 1U;
 constexpr uint8_t kLegacyConfigVersion2 = 2U;
 constexpr uint8_t kLegacyConfigVersion3 = 3U;
@@ -49,6 +49,7 @@ constexpr uint8_t kLegacyConfigVersion5 = 5U;
 constexpr uint8_t kLegacyConfigVersion6 = 6U;
 constexpr uint8_t kLegacyConfigVersion7 = 7U;
 constexpr uint8_t kLegacyConfigVersion8 = 8U;
+constexpr uint8_t kLegacyConfigVersion9 = 9U;
 constexpr uint8_t kMinChannel = 0U;
 constexpr uint8_t kMaxChannel = 7U;
 // ES8311 REG17 values >= 0xBB (187) enter an unstable digital-gain zone where
@@ -517,7 +518,6 @@ static void applyDefaultAdcConfig(void)
 {
     s_config.adc_dmic_enabled = false;
     s_config.adc_linsel = true;
-    // ALC remains enabled to boost quiet input and limit loud input.
     s_config.adc_pga_gain = kDefaultAdcPgaGain;
     s_config.adc_ramprate = 4U;
     s_config.adc_dmic_sense = false;
@@ -525,9 +525,11 @@ static void applyDefaultAdcConfig(void)
     s_config.adc_inv = false;
     s_config.adc_ramclr = false;
     s_config.adc_scale = kDefaultAdcScale;
-    // ALC on: boosts quiet talkers and limits loud input so the mic is neither
-    // too quiet nor clipping.
-    s_config.alc_enabled = true;
+    // ALC off by default (mirroring DAC DRC): with ALC_EN=1, ES8311 REG17
+    // becomes ALC MAXGAIN instead of a linear volume control, so the mic_volume
+    // slider appears unresponsive once input exceeds ALC_MINLEVEL. ALC remains
+    // available in Expert Mode.
+    s_config.alc_enabled = false;
     s_config.adc_automute_enabled = false;
     s_config.alc_winsize = 2U;        // 0.25 dB / 8 LRCK (~0.5 ms @ 16 kHz)
     s_config.alc_maxlevel = 12U;       // target peak -7.8 dBFS (8 dB headroom)
@@ -899,6 +901,7 @@ static bool loadPersistedConfig(void)
                       kPersistedSqlExtensionBytes - kPersistedVoxExtensionBytes) ||
         persisted.magic != kConfigMagic ||
         (persisted.version != kConfigVersion &&
+         persisted.version != kLegacyConfigVersion9 &&
          persisted.version != kLegacyConfigVersion8 &&
          persisted.version != kLegacyConfigVersion7 &&
          persisted.version != kLegacyConfigVersion6 &&
@@ -937,11 +940,12 @@ static bool loadPersistedConfig(void)
     //   v1..v7: dac_ramprate = 0 (zipper/pop on AT+VOLUME / unmute)
     //   v1..v8 (ES8311 mic boards): REG17 > 0xBA (ADC zero-output erratum) and
     //     ADC_SCALE mismatched with ADC_OSR=0x10 (0 or 7 instead of 4).
-    // Preserve v8 speaker volume/DRC while migrating ES8311 ADC defaults.
+    //   v9: ALC_EN defaulted to 1, overriding REG17 mic_volume as ALC MAXGAIN.
+    // Preserve v8+ speaker volume/DRC and v9 mic_volume while migrating ADC defaults.
     if (persisted.version < kLegacyConfigVersion8) {
         s_config.mic_volume = kDefaultMicVolume;
         s_config.line_out_volume = kDefaultLineOutVolume;
-    } else if (persisted.version != kConfigVersion) {
+    } else if (persisted.version == kLegacyConfigVersion8) {
 #if NRL_ES8311_MIC_ADC
         s_config.mic_volume = kDefaultMicVolume;
 #endif
@@ -1042,11 +1046,11 @@ static bool loadPersistedConfig(void)
         s_config.mic_hpf_enabled = true;
         s_config.bt_enabled = false;
     }
-    // Only the current config version carries ADC register values worth
-    // restoring: legacy layouts held the old gain structure that made the
-    // mic too quiet or clipped on loud input. Leave the tuned defaults in
-    // place for those instead of restoring the bad saved bytes.
-    if (persisted.version == kConfigVersion) {
+    // Restore ADC registers for v9+ (which already migrated to ADC_SCALE=4 and
+    // safe PGA gain). For v9 specifically, turn ALC off so REG17 acts as a
+    // linear mic_volume control instead of ALC MAXGAIN; older v1..v8 layouts
+    // reset to applyDefaultAdcConfig().
+    if (persisted.version >= kLegacyConfigVersion9) {
         loadAdcRegisters(persisted.adc_reg14,
                          persisted.adc_reg15,
                          persisted.adc_reg16,
@@ -1060,6 +1064,9 @@ static bool loadPersistedConfig(void)
         s_config.adceq_a2 = persisted.adceq_a2;
         s_config.adceq_b1 = persisted.adceq_b1;
         s_config.adceq_b2 = persisted.adceq_b2;
+        if (persisted.version == kLegacyConfigVersion9) {
+            s_config.alc_enabled = false;
+        }
     } else {
         applyDefaultAdcConfig();
     }
