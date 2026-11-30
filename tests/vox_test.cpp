@@ -144,12 +144,19 @@ int main()
     feedFrame(50, 1u);
     assert(!VOX_IsActive());
 
-    // Level reporting in dBFS.
+    // Level reporting in dBFS (RMS, AES17, and 2 s sliding Peak hold).
     resetVox();
     feedFrame(3277, 1u);
     assert(fabsf(VOX_CurrentLevelDb() + 20.0f) < 0.05f);
+    assert(fabsf(VOX_CurrentAes17Db() + 16.99f) < 0.05f);
+    assert(fabsf(VOX_CurrentPeakDb() + 20.0f) < 0.05f);
     feedFrame(0, 1u);
     assert(VOX_CurrentLevelDb() <= -99.0f);
+    assert(VOX_CurrentAes17Db() <= -99.0f);
+    // Peak stays held across short silence (< 2 s) and clears after the 2 s window expires.
+    assert(fabsf(VOX_CurrentPeakDb() + 20.0f) < 0.05f);
+    feedFrame(0, 199u);
+    assert(VOX_CurrentPeakDb() <= -99.0f);
 
     return 0;
 }

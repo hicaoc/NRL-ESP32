@@ -1236,10 +1236,12 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // config, so one field can change at a time.
     if (stringEqualsIgnoreCase(command.command, "VOX")) {
         if (is_query) {
-            char status[48];
-            snprintf(status, sizeof(status), "%s,LEVEL=%.1f,ACTIVE=%u",
+            char status[96];
+            snprintf(status, sizeof(status), "%s,LEVEL=%.1f,AES17=%.1f,PEAK=%.1f,ACTIVE=%u",
                      config->vox_enabled ? "ON" : "OFF",
                      static_cast<double>(VOX_CurrentLevelDb()),
+                     static_cast<double>(VOX_CurrentAes17Db()),
+                     static_cast<double>(VOX_CurrentPeakDb()),
                      VOX_IsActive() ? 1u : 0u);
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "VOX", status);
             return;

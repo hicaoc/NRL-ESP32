@@ -13,6 +13,8 @@ void VOX_Configure(bool enabled, int open_db, int close_db, uint16_t attack_ms, 
 void VOX_ProcessFrame(const int16_t *samples, size_t count);
 bool VOX_IsActive(void);
 float VOX_CurrentLevelDb(void);
+float VOX_CurrentAes17Db(void);
+float VOX_CurrentPeakDb(void);
 
 #ifdef __cplusplus
 }

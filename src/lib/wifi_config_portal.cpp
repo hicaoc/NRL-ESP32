@@ -1355,9 +1355,12 @@ static esp_err_t handleAudioPage(httpd_req_t *req)
 static esp_err_t handleVoxLevel(httpd_req_t *req)
 {
     s_server.bind(req);
-    char body[96];
-    snprintf(body, sizeof(body), "{\"level_db\":%.1f,\"active\":%s}",
+    char body[144];
+    snprintf(body, sizeof(body),
+             "{\"level_db\":%.1f,\"aes17_db\":%.1f,\"peak_db\":%.1f,\"active\":%s}",
              static_cast<double>(VOX_CurrentLevelDb()),
+             static_cast<double>(VOX_CurrentAes17Db()),
+             static_cast<double>(VOX_CurrentPeakDb()),
              VOX_IsActive() ? "true" : "false");
     s_server.sendHeader("Cache-Control", "no-store");
     s_server.send(200, "application/json; charset=utf-8", body);
