@@ -14,6 +14,11 @@ uint8_t EXTERNAL_RADIO_GetChannel(void);
 bool EXTERNAL_RADIO_SetChannel(uint8_t channel, bool persist);
 bool EXTERNAL_RADIO_SaveConfig(void);
 bool EXTERNAL_RADIO_ResetNetworkConfig(void);
+// Debug logging master switch (AT+DEBUGLOG). OFF lowers the global log level
+// to WARN so INFO chatter (voice start, FMO discovery, ...) stops flooding
+// the UART. Stored in a dedicated NVS key, outside the versioned config blob.
+bool EXTERNAL_RADIO_GetDebugLogEnabled(void);
+bool EXTERNAL_RADIO_SetDebugLogEnabled(bool enabled, bool persist);
 
 #ifdef __cplusplus
 }

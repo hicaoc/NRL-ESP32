@@ -39,6 +39,9 @@ portMUX_TYPE s_wifi_profile_lock = portMUX_INITIALIZER_UNLOCKED;
 
 constexpr const char *kConfigNvsNamespace = "device_config";
 constexpr const char *kConfigNvsKey = "config";
+// Separate NVS key (NOT part of the versioned config blob) so toggling debug
+// logging never perturbs the blob layout/legacy loader.
+constexpr const char *kDebugLogNvsKey = "debug_log";
 constexpr uint32_t kConfigMagic = 0x58455655U;
 constexpr uint8_t kConfigVersion = 10U;
 constexpr uint8_t kLegacyConfigVersion1 = 1U;
@@ -220,6 +223,15 @@ static_assert(offsetof(PersistedExternalRadioConfig, sql_active_levels) -
 
 ExternalRadioConfig s_config = {};
 bool s_loaded = false;
+// Master switch for chatty INFO-level logging (serial/console). Persisted
+// under kDebugLogNvsKey; OFF drops the global level to WARN so the audio
+// bridge and FMO/NRL chatter stops flooding the UART on headless boards.
+bool s_debug_log_enabled = true;
+
+static void applyDebugLogLevel()
+{
+    esp_log_level_set("*", s_debug_log_enabled ? ESP_LOG_INFO : ESP_LOG_WARN);
+}
 #if NRL_BOARD == NRL_BOARD_BH4TDV
 uint8_t s_last_channel_encoded = 0xFFu;
 #endif
@@ -1268,6 +1280,18 @@ extern "C" void EXTERNAL_RADIO_Init(void)
         savePersistedConfig();
     }
 
+    {
+        nvs_handle_t nvs = 0;
+        uint8_t debug_log = 0U;
+        if (nvs_open(kConfigNvsNamespace, NVS_READONLY, &nvs) == ESP_OK) {
+            if (nvs_get_u8(nvs, kDebugLogNvsKey, &debug_log) == ESP_OK) {
+                s_debug_log_enabled = debug_log != 0U;
+            }
+            nvs_close(nvs);
+        }
+        applyDebugLogLevel();
+    }
+
     applyChannelOutputs();
     AUDIO_SetMicPcmGain(s_config.mic_pcm_gain_milli);
     s_loaded = true;
@@ -1298,6 +1322,32 @@ extern "C" bool EXTERNAL_RADIO_SaveConfig(void)
     EXTERNAL_RADIO_Init();
     normalizeConfig();
     return savePersistedConfig();
+}
+
+extern "C" bool EXTERNAL_RADIO_GetDebugLogEnabled(void)
+{
+    EXTERNAL_RADIO_Init();
+    return s_debug_log_enabled;
+}
+
+extern "C" bool EXTERNAL_RADIO_SetDebugLogEnabled(const bool enabled, const bool persist)
+{
+    EXTERNAL_RADIO_Init();
+    s_debug_log_enabled = enabled;
+    applyDebugLogLevel();
+    if (!persist) {
+        return true;
+    }
+    nvs_handle_t nvs = 0;
+    if (nvs_open(kConfigNvsNamespace, NVS_READWRITE, &nvs) != ESP_OK) {
+        return false;
+    }
+    esp_err_t err = nvs_set_u8(nvs, kDebugLogNvsKey, enabled ? 1U : 0U);
+    if (err == ESP_OK) {
+        err = nvs_commit(nvs);
+    }
+    nvs_close(nvs);
+    return err == ESP_OK;
 }
 
 extern "C" bool EXTERNAL_RADIO_ResetNetworkConfig(void)

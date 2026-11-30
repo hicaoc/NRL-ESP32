@@ -1228,6 +1228,26 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
         return;
     }
 
+    // Debug logging master switch: AT+DEBUGLOG=0 drops the global log level
+    // to WARN (stops the INFO chatter flooding the UART), AT+DEBUGLOG=1
+    // restores INFO. Persisted in NVS; takes effect immediately.
+    if (stringEqualsIgnoreCase(command.command, "DEBUGLOG")) {
+        if (is_query) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                               "DEBUGLOG", EXTERNAL_RADIO_GetDebugLogEnabled() ? "ON" : "OFF");
+            return;
+        }
+        bool enabled = false;
+        if (!parseBoolValue(command.value, &enabled) ||
+            !EXTERNAL_RADIO_SetDebugLogEnabled(enabled, true)) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "DEBUGLOG");
+            return;
+        }
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DEBUGLOG", EXTERNAL_RADIO_GetDebugLogEnabled() ? "ON" : "OFF");
+        return;
+    }
+
     // ESP32-side software VOX (voice-operated transmit) on the mic uplink.
     // Distinct from AT+RADIO_VOX, which is the SR-110U RF module's hardware
     // VOX level. On the BH4TDV radio-interface boards VOX is a soft squelch:
