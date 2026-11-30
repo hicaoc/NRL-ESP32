@@ -1647,40 +1647,61 @@ static esp_err_t handleFmoStatus(httpd_req_t *req)
         head += "},\"servers\":[";
     }
     httpd_resp_send_chunk(req, head.c_str(), head.size());
-    const size_t count = FMO_ServerCount();
-    for (size_t i = 0; i < count; ++i) {
-        FmoServer server = {};
-        if (!FMO_GetServer(i, &server)) continue;
-        std::string item = i == 0u ? "{" : ",{";
-        item += "\"name\":\"" + jsonEscape(server.name) +
-                "\",\"host\":\"" + jsonEscape(server.host) +
-                "\",\"callsign\":\"" + jsonEscape(server.callsign) +
-                "\",\"port\":" + std::to_string(server.port) +
-                ",\"uid\":" + std::to_string(server.uid) +
-                ",\"online\":" + std::to_string(server.online) +
-                ",\"total\":" + std::to_string(server.total) +
-                ",\"last_seen\":" +
-                std::to_string(static_cast<long long>(server.last_seen));
-        if (server.has_fingerprint) {
-            item += ",\"fingerprint\":\"" + fingerprintHex(server.fingerprint) + "\"";
-        }
-        item += "}";
-        httpd_resp_send_chunk(req, item.c_str(), item.size());
-    }
-    httpd_resp_send_chunk(req, "],\"favorites\":[", 15u);
+
+    // The servers/favorites tail is the expensive part of /fmo/status:
+    // hundreds of discovered servers, each with a 64-char fingerprint hex,
+    // re-serialized on every 3 s page poll. It changes slowly (discovery
+    // packets), so cache the serialized tail and rebuild at most every 10 s
+    // or when either list's size changes.
+    static std::string s_tail_cache;
+    static uint32_t s_tail_built_ms = 0;
+    static size_t s_tail_server_count = 0;
+    static size_t s_tail_fav_count = 0;
+    const size_t server_count = FMO_ServerCount();
     const size_t fav_count = FMO_FAV_Count();
-    for (size_t i = 0; i < fav_count; ++i) {
-        FmoFavorite fav = {};
-        if (!FMO_FAV_Get(i, &fav)) continue;
-        std::string item = i == 0u ? "{" : ",{";
-        item += "\"name\":\"" + jsonEscape(fav.name) +
-                "\",\"host\":\"" + jsonEscape(fav.host) +
-                "\",\"callsign\":\"" + jsonEscape(fav.callsign) +
-                "\",\"port\":" + std::to_string(fav.port) +
-                ",\"uid\":" + std::to_string(fav.uid) + "}";
-        httpd_resp_send_chunk(req, item.c_str(), item.size());
+    const uint32_t now = nowMsCfg();
+    if (s_tail_cache.empty() ||
+        server_count != s_tail_server_count ||
+        fav_count != s_tail_fav_count ||
+        static_cast<uint32_t>(now - s_tail_built_ms) >= 10000u) {
+        std::string tail;
+        tail.reserve(96u * (server_count + fav_count));
+        for (size_t i = 0; i < server_count; ++i) {
+            FmoServer server = {};
+            if (!FMO_GetServer(i, &server)) continue;
+            tail += (i == 0u) ? "{" : ",{";
+            tail += "\"name\":\"" + jsonEscape(server.name) +
+                    "\",\"host\":\"" + jsonEscape(server.host) +
+                    "\",\"callsign\":\"" + jsonEscape(server.callsign) +
+                    "\",\"port\":" + std::to_string(server.port) +
+                    ",\"uid\":" + std::to_string(server.uid) +
+                    ",\"online\":" + std::to_string(server.online) +
+                    ",\"total\":" + std::to_string(server.total) +
+                    ",\"last_seen\":" +
+                    std::to_string(static_cast<long long>(server.last_seen));
+            if (server.has_fingerprint) {
+                tail += ",\"fingerprint\":\"" + fingerprintHex(server.fingerprint) + "\"";
+            }
+            tail += "}";
+        }
+        tail += "],\"favorites\":[";
+        for (size_t i = 0; i < fav_count; ++i) {
+            FmoFavorite fav = {};
+            if (!FMO_FAV_Get(i, &fav)) continue;
+            tail += (i == 0u) ? "{" : ",{";
+            tail += "\"name\":\"" + jsonEscape(fav.name) +
+                    "\",\"host\":\"" + jsonEscape(fav.host) +
+                    "\",\"callsign\":\"" + jsonEscape(fav.callsign) +
+                    "\",\"port\":" + std::to_string(fav.port) +
+                    ",\"uid\":" + std::to_string(fav.uid) + "}";
+        }
+        tail += "]}";
+        s_tail_cache = std::move(tail);
+        s_tail_built_ms = now;
+        s_tail_server_count = server_count;
+        s_tail_fav_count = fav_count;
     }
-    httpd_resp_send_chunk(req, "]}", 2u);
+    httpd_resp_send_chunk(req, s_tail_cache.c_str(), s_tail_cache.size());
     httpd_resp_send_chunk(req, nullptr, 0u);
     return ESP_OK;
 }
