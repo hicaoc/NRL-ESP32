@@ -609,17 +609,22 @@ std::string WifiConfigPortalView_BuildAudioSections(const ExternalRadioConfig *c
                  buildAutoSubmitSlider("mic_volume",
                                        "Mic Volume REG17 (0-255, -95.5..+32dB, 191=0dB)",
                                        "micVolumeEs8311", 0u, 255u, config->mic_volume, "es8311_vol"));
-    replaceToken(html, "{{ES8311_MIC_GAIN_SLIDERS}}",
+    // ADC PGA / ADC_SCALE live in the expert-mode ADC panel: both are
+    // register-level gain controls with datasheet-recommended defaults
+    // (ADC_OSR=0x10 -> ADC_SCALE=4), not everyday volume controls.
+    replaceToken(html, "{{ADC_PGA_SLIDER}}",
                  buildAutoSubmitSlider("adc_pga_gain",
                                        "ADC PGA Gain REG14 (0-10, 0..+30dB)",
-                                       "adcPgaGain", 0u, 10u, config->adc_pga_gain, "es8311_pga") +
+                                       "adcPgaGain", 0u, 10u, config->adc_pga_gain, "es8311_pga"));
+    replaceToken(html, "{{ADC_SCALE_SLIDER}}",
                  buildAutoSubmitSlider("adc_scale",
                                        "ADC Gain Scale ADC_SCALE REG16 (0-7, 0..+42dB, rec 4=+24dB)",
                                        "adcGainScale", 0u, 7u, config->adc_scale, "es8311_scale"));
 #else
     replaceToken(html, "{{MIC_VOLUME_SLIDER}}",
                  buildAutoSubmitSlider("mic_volume", "Mic Volume (0-255)", "micVolume", 0u, 255u, config->mic_volume));
-    replaceToken(html, "{{ES8311_MIC_GAIN_SLIDERS}}", std::string(""));
+    replaceToken(html, "{{ADC_PGA_SLIDER}}", std::string(""));
+    replaceToken(html, "{{ADC_SCALE_SLIDER}}", std::string(""));
 #endif
     const std::string mic_pcm_gain = formatMicPcmGain(config->mic_pcm_gain_milli);
     replaceToken(html, "{{MIC_PCM_GAIN_INPUT}}",
