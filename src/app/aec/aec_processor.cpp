@@ -66,6 +66,14 @@ const char *input_format_for(const bool use_ref_channel) {
 
 void aec_fetch_task(void *) {
     while (s_running) {
+        // Nothing feeds the AFE while both runtime switches are off (the
+        // capture loop bypasses AEC_SubmitCapture), so fetching would just
+        // spin on an empty ringbuffer and spam "Ringbuffer of AFE is empty".
+        // Sleep instead; AEC_SetRuntimeEnabled() flips us back to fetching.
+        if (!AEC_IsRuntimeActive()) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
         afe_fetch_result_t *res = s_iface->fetch(s_afe);
         if (res == nullptr || res->ret_value == ESP_FAIL) {
             vTaskDelay(pdMS_TO_TICKS(2));
