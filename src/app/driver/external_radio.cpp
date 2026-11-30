@@ -68,10 +68,12 @@ constexpr uint8_t kMaxChannel = 7U;
 #if NRL_BOARD == NRL_BOARD_BH4TDV || NRL_BOARD == NRL_BOARD_BH4TDV_2900W
 constexpr uint8_t kDefaultMicVolume = 0xBFU; // 191 = 0.0 dB unity digital gain
 constexpr uint8_t kDefaultLineOutVolume = 190U;
-// Radio line-level input (typically hundreds of mVpp): +12 dB PGA keeps full
-// scale near ~707 mVpp (vs ~178 mVpp at +24 dB) while ADC_SCALE=4 gives unity
-// CIC compensation (REG16=0x24).
-constexpr uint8_t kDefaultAdcPgaGain = 4U;
+// Radio line-level input: some radios drive the speaker/line output hot
+// enough that even +12 dB PGA clips the ADC (peak=32768), and the clipped/
+// erratic level then chatters the VOX uplink gate (field finding: only
+// PGA=0 keeps a steady 16 kHz sample stream and a stable VOX gate).
+// ADC_SCALE=4 stays as the unity CIC compensation (REG16=0x24).
+constexpr uint8_t kDefaultAdcPgaGain = 0U;
 constexpr uint8_t kDefaultAdcScale = 4U;
 #elif NRL_ES8311_MIC_ADC
 constexpr uint8_t kDefaultMicVolume = 0xBFU; // 191 = 0.0 dB unity digital gain
