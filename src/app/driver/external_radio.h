@@ -144,6 +144,11 @@ struct ExternalRadioConfig {
     // Second PTT output trigger polarity: 0 = active LOW, 1 = active HIGH.
     // Only used by boards with NRL_PIN_PTT2_OUT; defaults to active HIGH.
     uint8_t ptt2_active_level;
+    // Which PTT output port drives the radio: EXTERNAL_RADIO_PTT_OUTPUT_1
+    // (IO39 only, default), EXTERNAL_RADIO_PTT_OUTPUT_2 (IO38 only) or
+    // EXTERNAL_RADIO_PTT_OUTPUT_BOTH. Only used by boards with
+    // NRL_PIN_PTT2_OUT; single-PTT boards always drive PTT1.
+    uint8_t ptt_output_select;
     SciSerialConfig sci;
     // Saved Wi-Fi networks in connection-priority order. Entry 0 mirrors the
     // legacy wifi_ssid/wifi_password fields so existing AT/BLE/LCD callers
@@ -230,6 +235,13 @@ bool EXTERNAL_RADIO_SetTailSuppressMs(uint16_t value, bool persist);
 bool EXTERNAL_RADIO_SetSqlActiveLevels(uint8_t sql1_active_level, uint8_t sql2_active_level, bool persist);
 // Second PTT output trigger polarity: 0 = trigger on LOW, 1 = trigger on HIGH.
 bool EXTERNAL_RADIO_SetPtt2ActiveLevel(uint8_t active_level, bool persist);
+// PTT output port selection (boards with NRL_PIN_PTT2_OUT).
+enum : uint8_t {
+    EXTERNAL_RADIO_PTT_OUTPUT_1 = 0,    // PTT1 (IO39) only -- default
+    EXTERNAL_RADIO_PTT_OUTPUT_2 = 1,    // PTT2 (IO38) only
+    EXTERNAL_RADIO_PTT_OUTPUT_BOTH = 2, // both ports key together
+};
+bool EXTERNAL_RADIO_SetPttOutputSelect(uint8_t select, bool persist);
 // Software VOX (voice-operated transmit) on the mic uplink. open_db accepts
 // -80..-10, close_db -90..-15 and must be <= open_db - 2, attack_ms 0..500,
 // hang_ms 100..3000. Takes effect immediately on the running capture task.

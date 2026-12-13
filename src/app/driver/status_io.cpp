@@ -105,15 +105,24 @@ static void writeLed(const int pin, const bool on)
 
 static void writeRadioPtt(const bool active)
 {
+#if (defined(NRL_PIN_PTT_OUT) && NRL_PIN_PTT_OUT >= 0) || \
+    (defined(NRL_PIN_PTT2_OUT) && NRL_PIN_PTT2_OUT >= 0)
+    const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
+    // Port selector: on single-PTT boards the config field is unused and
+    // stays at the PTT1 default, so PTT_OUT always keys there.
+    const uint8_t select = config != nullptr ? config->ptt_output_select
+                                             : EXTERNAL_RADIO_PTT_OUTPUT_1;
+#endif
 #if defined(NRL_PIN_PTT_OUT) && NRL_PIN_PTT_OUT >= 0
-    gpio_set_level((gpio_num_t)NRL_PIN_PTT_OUT, NrlPttOutputLevel(active, 1u));
+    const bool ptt1_on = active && (select != EXTERNAL_RADIO_PTT_OUTPUT_2);
+    gpio_set_level((gpio_num_t)NRL_PIN_PTT_OUT, NrlPttOutputLevel(ptt1_on, 1u));
 #endif
 #if defined(NRL_PIN_PTT2_OUT) && NRL_PIN_PTT2_OUT >= 0
-    const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
     const uint8_t active_level = config != nullptr ? config->ptt2_active_level
                                                    : NRL_PTT2_ACTIVE_LEVEL;
+    const bool ptt2_on = active && (select != EXTERNAL_RADIO_PTT_OUTPUT_1);
     gpio_set_level((gpio_num_t)NRL_PIN_PTT2_OUT,
-                   NrlPttOutputLevel(active, active_level));
+                   NrlPttOutputLevel(ptt2_on, active_level));
 #endif
 }
 

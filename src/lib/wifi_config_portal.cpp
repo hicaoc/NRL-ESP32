@@ -3208,6 +3208,14 @@ static esp_err_t handleSaveNrl(httpd_req_t *req)
             ok = EXTERNAL_RADIO_SetPtt2ActiveLevel(static_cast<uint8_t>(value), false);
         }
     }
+    if (ok && s_server.hasArg("ptt_output_select")) {
+        unsigned long value = 0UL;
+        ok = parseUIntArg(s_server.arg("ptt_output_select"), &value) &&
+             value <= EXTERNAL_RADIO_PTT_OUTPUT_BOTH;
+        if (ok) {
+            ok = EXTERNAL_RADIO_SetPttOutputSelect(static_cast<uint8_t>(value), false);
+        }
+    }
     if (ok && (s_server.hasArg("adc_eq_bypass_present") ||
                s_server.hasArg("adc_hpf_present") ||
                s_server.hasArg("adc_hpfs1") ||

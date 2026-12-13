@@ -558,6 +558,12 @@ std::string WifiConfigPortalView_BuildAudioSections(const ExternalRadioConfig *c
     replaceToken(html, "{{SQL2_HIGH_SELECTED}}", config->sql2_active_level != 0u ? " selected" : "");
 #if NRL_BOARD == NRL_BOARD_BH4TDV_2900W
     std::string ptt2_section = std::string(kWifiConfigPortalPtt2SectionTemplate);
+    replaceToken(ptt2_section, "{{PTT_OUT_1_SELECTED}}",
+                 config->ptt_output_select == EXTERNAL_RADIO_PTT_OUTPUT_1 ? " selected" : "");
+    replaceToken(ptt2_section, "{{PTT_OUT_2_SELECTED}}",
+                 config->ptt_output_select == EXTERNAL_RADIO_PTT_OUTPUT_2 ? " selected" : "");
+    replaceToken(ptt2_section, "{{PTT_OUT_BOTH_SELECTED}}",
+                 config->ptt_output_select == EXTERNAL_RADIO_PTT_OUTPUT_BOTH ? " selected" : "");
     replaceToken(ptt2_section, "{{PTT2_LOW_SELECTED}}",
                  config->ptt2_active_level == 0u ? " selected" : "");
     replaceToken(ptt2_section, "{{PTT2_HIGH_SELECTED}}",

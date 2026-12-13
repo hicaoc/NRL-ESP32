@@ -207,6 +207,10 @@ struct PersistedExternalRadioConfig {
     // Second-PTT polarity extension. Older blobs omit this byte and load the
     // board default (active HIGH).
     uint8_t ptt2_active_level;
+    // PTT output-port selection extension. Older blobs omit this byte and
+    // load EXTERNAL_RADIO_PTT_OUTPUT_BOTH, preserving the pre-selector
+    // behaviour where both ports key together.
+    uint8_t ptt_output_select;
     uint32_t crc32;
 } __attribute__((packed));
 
@@ -218,6 +222,7 @@ static_assert(sizeof(PersistedExternalRadioConfig) <= 1024U,
 constexpr size_t kPersistedVoxExtensionBytes = 8U;
 constexpr size_t kPersistedSqlExtensionBytes = 1U;
 constexpr size_t kPersistedPtt2ExtensionBytes = 1U;
+constexpr size_t kPersistedPttSelectExtensionBytes = 1U;
 static_assert(offsetof(PersistedExternalRadioConfig, sql_active_levels) -
                   offsetof(PersistedExternalRadioConfig, vox_enabled) ==
                   kPersistedVoxExtensionBytes,
@@ -581,6 +586,7 @@ static void applyDefaultAudioConfig(void)
     s_config.sql1_active_level = NRL_SQL1_ACTIVE_LEVEL;
     s_config.sql2_active_level = NRL_SQL2_ACTIVE_LEVEL;
     s_config.ptt2_active_level = NRL_PTT2_ACTIVE_LEVEL;
+    s_config.ptt_output_select = EXTERNAL_RADIO_PTT_OUTPUT_1;
 }
 
 static void loadAdcRegisters(const uint8_t reg14,
@@ -805,6 +811,9 @@ static void normalizeConfig(void)
     s_config.sql1_active_level &= 0x01U;
     s_config.sql2_active_level &= 0x01U;
     s_config.ptt2_active_level &= 0x01U;
+    if (s_config.ptt_output_select > EXTERNAL_RADIO_PTT_OUTPUT_BOTH) {
+        s_config.ptt_output_select = EXTERNAL_RADIO_PTT_OUTPUT_1;
+    }
     s_config.adc_hpfs1 &= 0x1FU;
     s_config.adc_hpfs2 &= 0x1FU;
     s_config.adceq_b0 &= kAdcEqCoefficientMask;
@@ -899,11 +908,14 @@ static bool loadPersistedConfig(void)
     // retain their defaults, so all historical blob sizes remain readable.
     if (read_error != ESP_OK ||
         (size != sizeof(persisted) &&
-         size != sizeof(persisted) - kPersistedPtt2ExtensionBytes &&
-         size != sizeof(persisted) - kPersistedPtt2ExtensionBytes -
-                      kPersistedSqlExtensionBytes &&
-         size != sizeof(persisted) - kPersistedPtt2ExtensionBytes -
-                      kPersistedSqlExtensionBytes - kPersistedVoxExtensionBytes) ||
+         size != sizeof(persisted) - kPersistedPttSelectExtensionBytes &&
+         size != sizeof(persisted) - kPersistedPttSelectExtensionBytes -
+                      kPersistedPtt2ExtensionBytes &&
+         size != sizeof(persisted) - kPersistedPttSelectExtensionBytes -
+                      kPersistedPtt2ExtensionBytes - kPersistedSqlExtensionBytes &&
+         size != sizeof(persisted) - kPersistedPttSelectExtensionBytes -
+                      kPersistedPtt2ExtensionBytes - kPersistedSqlExtensionBytes -
+                      kPersistedVoxExtensionBytes) ||
         persisted.magic != kConfigMagic ||
         (persisted.version != kConfigVersion &&
          persisted.version != kLegacyConfigVersion9 &&
@@ -918,11 +930,14 @@ static bool loadPersistedConfig(void)
         return false;
     }
     const bool has_vox_extension =
-        size >= sizeof(persisted) - kPersistedPtt2ExtensionBytes -
-                    kPersistedSqlExtensionBytes;
+        size >= sizeof(persisted) - kPersistedPttSelectExtensionBytes -
+                    kPersistedPtt2ExtensionBytes - kPersistedSqlExtensionBytes;
     const bool has_sql_extension =
-        size >= sizeof(persisted) - kPersistedPtt2ExtensionBytes;
-    const bool has_ptt2_extension = size == sizeof(persisted);
+        size >= sizeof(persisted) - kPersistedPttSelectExtensionBytes -
+                    kPersistedPtt2ExtensionBytes;
+    const bool has_ptt2_extension =
+        size >= sizeof(persisted) - kPersistedPttSelectExtensionBytes;
+    const bool has_ptt_select_extension = size == sizeof(persisted);
     const size_t crc_offset = size - sizeof(uint32_t);
     uint32_t stored_crc = 0U;
     memcpy(&stored_crc, reinterpret_cast<const uint8_t *>(&persisted) + crc_offset,
@@ -1127,6 +1142,11 @@ static bool loadPersistedConfig(void)
     s_config.ptt2_active_level = has_ptt2_extension
                                      ? persisted.ptt2_active_level
                                      : NRL_PTT2_ACTIVE_LEVEL;
+    // Legacy blobs predate the port selector: keep both ports keying (the
+    // behaviour those units were deployed with). Factory default is PTT1.
+    s_config.ptt_output_select = has_ptt_select_extension
+                                     ? persisted.ptt_output_select
+                                     : EXTERNAL_RADIO_PTT_OUTPUT_BOTH;
     normalizeConfig();
     // Rewrite the NVS blob at the new config version after a legacy load so
     // the next boot keeps the migrated speaker/mic defaults without wiping
@@ -1222,6 +1242,7 @@ static bool savePersistedConfig(void)
     persisted.sql_active_levels = (s_config.sql1_active_level & 0x01U) |
                                   ((s_config.sql2_active_level & 0x01U) << 1);
     persisted.ptt2_active_level = s_config.ptt2_active_level & 0x01U;
+    persisted.ptt_output_select = s_config.ptt_output_select;
     persisted.crc32 = esp_rom_crc32_le(
         0u, reinterpret_cast<const uint8_t *>(&persisted),
         offsetof(PersistedExternalRadioConfig, crc32));
@@ -1726,6 +1747,22 @@ bool EXTERNAL_RADIO_SetPtt2ActiveLevel(const uint8_t active_level, const bool pe
         return false;
     }
     s_config.ptt2_active_level = active_level;
+#if defined(NRL_PIN_PTT2_OUT) && NRL_PIN_PTT2_OUT >= 0
+    STATUS_IO_RefreshPttOutput();
+#endif
+    if (persist) {
+        return savePersistedConfig();
+    }
+    return true;
+}
+
+bool EXTERNAL_RADIO_SetPttOutputSelect(const uint8_t select, const bool persist)
+{
+    EXTERNAL_RADIO_Init();
+    if (select > EXTERNAL_RADIO_PTT_OUTPUT_BOTH) {
+        return false;
+    }
+    s_config.ptt_output_select = select;
 #if defined(NRL_PIN_PTT2_OUT) && NRL_PIN_PTT2_OUT >= 0
     STATUS_IO_RefreshPttOutput();
 #endif

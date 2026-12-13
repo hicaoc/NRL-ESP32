@@ -8,8 +8,9 @@
 
 <!-- @template PTT2_SECTION -->
       <div class="group-label span-2" data-i18n="pttOutputs">电台 PTT 输出</div>
+      <form class="item-form" method="post" action="/save_nrl"><label data-i18n="pttOutputSelect">启用的 PTT 口</label><select name="ptt_output_select" onchange="submitSwitch(this)"><option value="0"{{PTT_OUT_1_SELECTED}} data-i18n="pttOut1">PTT1 (IO39)</option><option value="1"{{PTT_OUT_2_SELECTED}} data-i18n="pttOut2">PTT2 (IO38)</option><option value="2"{{PTT_OUT_BOTH_SELECTED}} data-i18n="pttOutBoth">两路同时</option></select></form>
       <form class="item-form" method="post" action="/save_nrl"><label data-i18n="ptt2Polarity">PTT2 (IO38) 触发电平</label><select name="ptt2_active_level" onchange="submitSwitch(this)"><option value="0"{{PTT2_LOW_SELECTED}} data-i18n="sqlTrigLow">低电平触发</option><option value="1"{{PTT2_HIGH_SELECTED}} data-i18n="sqlTrigHigh">高电平触发</option></select></form>
-      <div class="item-form span-2"><span class="hint" data-i18n="ptt2PolarityText">IO38 与 IO39 同步输出 PTT；IO39 固定高电平触发，IO38 默认高电平触发。</span></div>
+      <div class="item-form span-2"><span class="hint" data-i18n="ptt2PolarityText">选择启用哪路 PTT 输出（默认 PTT1），未启用的口保持未触发电平；IO39 固定高电平触发，IO38 触发电平可选（默认高电平触发）。</span></div>
 <!-- @endtemplate -->
 
 <!-- @template AUDIO_SECTIONS -->

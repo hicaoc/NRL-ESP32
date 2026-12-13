@@ -40,6 +40,7 @@
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
 
+#include <atomic>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdint.h>
@@ -99,7 +100,9 @@ bool s_reboot_pending = false;
 int16_t s_voice_decode_peak_max = 0;
 uint32_t s_voice_decode_sample_total = 0u;
 uint32_t s_voice_decode_chunks = 0u;
-uint16_t s_packet_counter = 0u;
+std::atomic<uint16_t> s_voice_packet_counter{0u};
+std::atomic<uint16_t> s_heartbeat_packet_counter{0u};
+std::atomic<uint16_t> s_control_packet_counter{0u};
 uint32_t s_last_rx_packet_ms = 0u;
 // Codec of the most recently decoded downlink voice packet, for the LCD:
 // 0 = G.711 (packet type 1/9), 1 = Opus (type 8). Latched per packet.
@@ -224,9 +227,18 @@ static size_t buildNrlPacket(const uint8_t packet_type,
     memcpy(out_packet + 6u, s_cpu_id, sizeof(s_cpu_id));
     out_packet[20] = packet_type;
     out_packet[21] = 1u;
-    ++s_packet_counter;
-    out_packet[22] = static_cast<uint8_t>((s_packet_counter >> 8) & 0xFFu);
-    out_packet[23] = static_cast<uint8_t>(s_packet_counter & 0xFFu);
+    std::atomic<uint16_t> *counter = &s_control_packet_counter;
+    if (packet_type == kNrlTypeVoice ||
+        packet_type == kNrlTypeOpusVoice ||
+        packet_type == kNrlTypeServerVoice) {
+        counter = &s_voice_packet_counter;
+    } else if (packet_type == kNrlTypeHeartbeat) {
+        counter = &s_heartbeat_packet_counter;
+    }
+    const uint16_t seq = static_cast<uint16_t>(
+        counter->fetch_add(1u, std::memory_order_relaxed) + 1u);
+    out_packet[22] = static_cast<uint8_t>((seq >> 8) & 0xFFu);
+    out_packet[23] = static_cast<uint8_t>(seq & 0xFFu);
 
     const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
     const char *callsign = (config != nullptr) ? config->callsign : NRL_AUDIO_CALLSIGN;
