@@ -1803,7 +1803,9 @@ bool EXTERNAL_RADIO_ResetAudioConfig(const bool persist)
     normalizeConfig();
     applyAudioConfigToCodec();
 #if defined(NRL_ENABLE_AUDIO_AFE) && NRL_ENABLE_AUDIO_AFE
-    AEC_Reconfigure(s_config.aec_enabled, s_config.ai_noise_enabled);
+    if (!AUDIO_IsAecDeferred()) {
+        AEC_Reconfigure(s_config.aec_enabled, s_config.ai_noise_enabled);
+    }
 #endif
     AUDIO_SetAecReferenceSource(s_config.aec_reference_source);
     if (persist) {
@@ -2126,7 +2128,9 @@ bool EXTERNAL_RADIO_SetAiNoiseEnabled(const bool enabled, const bool persist)
     // toggle has real effect; expect ~100 ms of audio dropout while it
     // happens.
     if (changed) {
-        AEC_Reconfigure(s_config.aec_enabled, s_config.ai_noise_enabled);
+        if (!AUDIO_IsAecDeferred()) {
+            AEC_Reconfigure(s_config.aec_enabled, s_config.ai_noise_enabled);
+        }
     } else {
         AEC_SetRuntimeEnabled(s_config.aec_enabled, s_config.ai_noise_enabled);
     }

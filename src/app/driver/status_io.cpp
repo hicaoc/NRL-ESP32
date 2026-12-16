@@ -11,6 +11,9 @@
 
 #if defined(NRL_PIN_LOOP_TEST_BUTTON) && NRL_PIN_LOOP_TEST_BUTTON >= 0
 #include "audio_passthrough.h"
+#if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+#include "es8311.h"
+#endif
 #endif
 
 #if NRL_BOARD_IS_GEZIPAI_FAMILY || NRL_BOARD == NRL_BOARD_S31_KORVO || \
@@ -1204,6 +1207,14 @@ static void pollLoopTestButton(const unsigned long now)
     }
     s_loop_test_active = pressed;
     ESP_LOGI(TAG, "loop test %s", pressed ? "on" : "off");
+#if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+    if (pressed && (!ES8311_IsReady() || !AUDIO_IsPassthroughRunning())) {
+        ESP_LOGW(TAG, "loop test: audio not ready, initializing ES8311");
+        if (!ES8311_SetReceiveMode()) {
+            ESP_LOGE(TAG, "loop test: ES8311 init failed");
+        }
+    }
+#endif
     AUDIO_SetLocalLoopback(pressed);
 
     // Key the radio while the loop test runs: the looped mic audio leaves the

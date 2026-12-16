@@ -86,6 +86,12 @@ void AUDIO_LoopStatsEnd(uint32_t *frames, uint32_t *bigdiff,
 void AUDIO_SetLocalLoopback(bool enabled);
 bool AUDIO_LocalLoopbackActive(void);
 
+// Defer esp-sr/AEC initialization during lightweight provisioning mode so
+// local loopback audio can run with minimal internal DRAM while BLE is active.
+// Clear before calling ES8311_Init() in initFullApp() to bring AEC up.
+void AUDIO_SetAecDeferred(bool deferred);
+bool AUDIO_IsAecDeferred(void);
+
 // AEC reference source: 0 = delayed network playback, 1 = second I2S input
 // channel. Takes effect immediately while the resident AFE keeps running.
 void AUDIO_SetAecReferenceSource(uint8_t source);

@@ -117,6 +117,13 @@ static volatile bool s_loop_stats_enabled = false;
 // ES8311 DAC plays the local mic straight back.
 static volatile bool s_local_loopback = false;
 #endif
+// When true, AUDIO_StartPassthrough() skips esp-sr/AEC init so lightweight
+// offline audio (e.g. 2900W LOOP self-test during BLE provisioning) stays out
+// of the internal DRAM pool until initFullApp() clears deferral.
+static volatile bool s_aec_deferred = false;
+#if defined(NRL_ENABLE_AUDIO_AFE) && NRL_ENABLE_AUDIO_AFE
+static bool s_aec_init_attempted = false;
+#endif
 // Written only by the passthrough task while enabled; read after the window
 // closes. Plain (non-volatile) storage keeps -Werror=volatile happy.
 static uint32_t s_loop_frames = 0;
@@ -538,6 +545,11 @@ static void maybe_i2s_path_heal(void) {
         s_i2s_tx == nullptr || !s_i2s_tx_enabled) {
         return;
     }
+#if defined(NRL_PIN_LOOP_TEST_BUTTON) && NRL_PIN_LOOP_TEST_BUTTON >= 0
+    if (s_local_loopback) {
+        return;
+    }
+#endif
     static uint32_t s_last_i2s_heal_ms = 0;
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
     if (now - s_last_i2s_heal_ms < 10000u) {
@@ -1193,46 +1205,62 @@ extern "C" bool AUDIO_StartPassthrough(void) {
     }
 
     if (s_passthrough_task != nullptr) {
+#if defined(NRL_ENABLE_AUDIO_AFE) && NRL_ENABLE_AUDIO_AFE
+        if (!s_aec_deferred && !s_aec_init_attempted) {
+            // Passthrough started earlier in lightweight provisioning mode
+            // with AEC deferred; stop briefly so AEC_Init + runtime routing
+            // flags come up race-free before capture frames resume.
+            AUDIO_StopPassthrough();
+        } else {
+            return true;
+        }
+#else
         return true;
+#endif
     }
 
 #if defined(NRL_ENABLE_AUDIO_AFE) && NRL_ENABLE_AUDIO_AFE
-    // Bring up esp-sr before the passthrough task starts feeding it. Runtime
-    // switches only choose whether to use processed frames and which reference
-    // source to feed; the resident AFE stays alive.
-    const ExternalRadioConfig *aec_cfg = EXTERNAL_RADIO_GetConfig();
-    const bool runtime_ai_noise = (aec_cfg != nullptr) && aec_cfg->ai_noise_enabled;
-    AUDIO_SetAecReferenceSource((aec_cfg != nullptr) ? aec_cfg->aec_reference_source : 0u);
+    if (!s_aec_deferred && !s_aec_init_attempted) {
+        s_aec_init_attempted = true;
+        // Bring up esp-sr before the passthrough task starts feeding it. Runtime
+        // switches only choose whether to use processed frames and which reference
+        // source to feed; the resident AFE stays alive.
+        const ExternalRadioConfig *aec_cfg = EXTERNAL_RADIO_GetConfig();
+        const bool runtime_ai_noise = (aec_cfg != nullptr) && aec_cfg->ai_noise_enabled;
+        AUDIO_SetAecReferenceSource((aec_cfg != nullptr) ? aec_cfg->aec_reference_source : 0u);
 #if defined(NRL_ENABLE_AEC) && NRL_ENABLE_AEC
-    const bool afe_has_aec = true;
-    const bool runtime_aec = (aec_cfg != nullptr) && aec_cfg->aec_enabled;
+        const bool afe_has_aec = true;
+        const bool runtime_aec = (aec_cfg != nullptr) && aec_cfg->aec_enabled;
 #else
-    const bool afe_has_aec = false;
-    const bool runtime_aec = false;
+        const bool afe_has_aec = false;
+        const bool runtime_aec = false;
 #endif
-    // Load the NSNET2 noise-suppression model only when AI noise is enabled in
-    // config (it defaults off). esp-sr needs a ~50 KB *contiguous internal* DRAM
-    // block for the model's working set (its flash reader guards access with an
-    // internal-RAM mutex), and MORE_PSRAM can't relocate that. Once WiFi/BT/
-    // ESP-NOW/LVGL are up the largest free internal block is well under that, so
-    // loading it resident asserts at boot. Runtime enabling goes through
-    // AEC_Reconfigure. The AEC-only path (below) fits and stays resident.
-    const bool afe_has_ai_noise = runtime_ai_noise;
-    ESP_LOGI(TAG, "AEC init: internal DRAM free=%u largest=%u (aec=%u ai_noise=%u)",
-             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
-             afe_has_aec ? 1u : 0u, afe_has_ai_noise ? 1u : 0u);
-    AEC_SetOutputCallback(audio_aec_output, nullptr);
-    if (AEC_Init(afe_has_aec, afe_has_ai_noise)) {
-        AEC_SetRuntimeEnabled(runtime_aec, runtime_ai_noise);
-        ESP_LOGI(TAG, "esp-sr resident: aec_cap=%u ai_cap=%u route_aec=%u route_ai=%u (DRAM free=%u)",
-                 afe_has_aec ? 1u : 0u,
-                 afe_has_ai_noise ? 1u : 0u,
-                 runtime_aec ? 1u : 0u,
-                 runtime_ai_noise ? 1u : 0u,
-                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
-    } else {
-        ESP_LOGI(TAG, "esp-sr resident init failed -- mic uplink falls back to raw");
+        // Load the NSNET2 noise-suppression model only when AI noise is enabled in
+        // config (it defaults off). esp-sr needs a ~50 KB *contiguous internal* DRAM
+        // block for the model's working set (its flash reader guards access with an
+        // internal-RAM mutex), and MORE_PSRAM can't relocate that. Once WiFi/BT/
+        // ESP-NOW/LVGL are up the largest free internal block is well under that, so
+        // loading it resident asserts at boot. Runtime enabling goes through
+        // AEC_Reconfigure. The AEC-only path (below) fits and stays resident.
+        const bool afe_has_ai_noise = runtime_ai_noise;
+        ESP_LOGI(TAG, "AEC init: internal DRAM free=%u largest=%u (aec=%u ai_noise=%u)",
+                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                 static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
+                 afe_has_aec ? 1u : 0u, afe_has_ai_noise ? 1u : 0u);
+        AEC_SetOutputCallback(audio_aec_output, nullptr);
+        if (AEC_Init(afe_has_aec, afe_has_ai_noise)) {
+            AEC_SetRuntimeEnabled(runtime_aec, runtime_ai_noise);
+            ESP_LOGI(TAG, "esp-sr resident: aec_cap=%u ai_cap=%u route_aec=%u route_ai=%u (DRAM free=%u)",
+                     afe_has_aec ? 1u : 0u,
+                     afe_has_ai_noise ? 1u : 0u,
+                     runtime_aec ? 1u : 0u,
+                     runtime_ai_noise ? 1u : 0u,
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+        } else {
+            ESP_LOGI(TAG, "esp-sr resident init failed -- mic uplink falls back to raw");
+        }
+    } else if (s_aec_deferred) {
+        ESP_LOGI(TAG, "AEC init deferred (offline/lightweight audio mode)");
     }
 #endif
 
@@ -1353,6 +1381,14 @@ extern "C" bool AUDIO_LocalLoopbackActive(void) {
 #else
     return false;
 #endif
+}
+
+extern "C" void AUDIO_SetAecDeferred(bool deferred) {
+    s_aec_deferred = deferred;
+}
+
+extern "C" bool AUDIO_IsAecDeferred(void) {
+    return s_aec_deferred;
 }
 
 extern "C" void AUDIO_LoopStatsEnd(uint32_t *frames,

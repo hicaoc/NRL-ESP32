@@ -41,6 +41,7 @@
 #include "../services/fmo_qso.h"
 #include "../services/fmo_station_broadcast.h"
 #include "../services/server_list_store.h"
+#include "driver/audio_passthrough.h"
 #include "driver/board_pins.h"
 #include "driver/bh4tdv_rf_io.h"
 #include "driver/display.h"
@@ -402,6 +403,11 @@ static bool initFullApp()
     logDramMark("ai+video");
 
 #if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+    // Clear any provisioning-mode AEC deferral now that the bridge and service
+    // tasks have claimed their memory. If ES8311 was already brought up for
+    // offline loopback testing, ES8311_Init() -> AUDIO_StartPassthrough() will
+    // upgrade the running passthrough task to bring AEC online cleanly.
+    AUDIO_SetAecDeferred(false);
     // Retry a few times: the boot I2C scan and the sensor worker share
     // the codec bus, and a transient failure here otherwise stays dead
     // until the first received voice packet.
@@ -588,6 +594,29 @@ static void initApp()
         Display_SetProvisioningMode(true);
         initDisplay();
         logDramMark("provision_display");
+#if defined(NRL_PIN_LOOP_TEST_BUTTON) && NRL_PIN_LOOP_TEST_BUTTON >= 0 && \
+    defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+        // Bring up ES8311 + I2S passthrough without esp-sr/AEC (~5 KB internal
+        // DRAM) so the hardware LOOP self-test button works out of the box
+        // without Wi-Fi or any network connection. AEC stays deferred until
+        // initFullApp() runs after BLE stops.
+        AUDIO_SetAecDeferred(true);
+        bool es8311_ready = false;
+        for (int attempt = 0; attempt < 3 && !es8311_ready; ++attempt) {
+            if (attempt > 0) vTaskDelay(pdMS_TO_TICKS(200));
+            es8311_ready = ES8311_Init();
+        }
+        if (es8311_ready) {
+            if (!ES8311_SetReceiveMode()) {
+                ESP_LOGE(TAG, "ES8311 set receive mode failed (provisioning loopback).");
+            } else {
+                ESP_LOGI(TAG, "ES8311 ready for offline loopback test (AEC deferred).");
+            }
+        } else {
+            ESP_LOGE(TAG, "ES8311 initialization failed (provisioning loopback).");
+        }
+        logDramMark("provision_audio");
+#endif
         ESP_LOGI(TAG, "[AT] serial console ready in provisioning mode. Configure WiFi via web, BLE, or AT.");
     }
 }
