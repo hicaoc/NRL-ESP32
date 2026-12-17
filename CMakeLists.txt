@@ -208,18 +208,33 @@ if(smb2_lib)
 endif()
 
 if(TARGET ${CMAKE_PROJECT_NAME}.elf)
-    set(nrl_mbedtls_archive_dir "${CMAKE_BINARY_DIR}/esp-idf/mbedtls/mbedtls")
-    target_link_libraries(${CMAKE_PROJECT_NAME}.elf PRIVATE
-        "-Wl,--start-group"
-        "${nrl_mbedtls_archive_dir}/library/libmbedtls.a"
-        "${nrl_mbedtls_archive_dir}/library/libmbedx509.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/core/libtfpsacrypto.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/drivers/builtin/libmbed-builtin.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/platform/libplatform.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/utilities/libutilities.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/extras/libextras.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/drivers/everest/libeverest.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/drivers/p256-m/libp256-m.a"
-        "${nrl_mbedtls_archive_dir}/tf-psa-crypto/drivers/pqcp/libpqcp.a"
-        "-Wl,--end-group")
+    # Resolve only the mbedTLS / TF-PSA-Crypto static archives that actually
+    # exist in the active ESP-IDF version (e.g. rolling espressif/idf:latest in
+    # CI dropped libpqcp.a, which broke hardcoded archive paths).
+    set(nrl_mbedtls_group_libs "")
+    foreach(nrl_mbedtls_tgt IN ITEMS
+            mbedtls
+            mbedx509
+            tfpsacrypto
+            builtin
+            platform
+            utilities
+            extras
+            everest
+            p256-m
+            p256m
+            pqcp)
+        if(TARGET ${nrl_mbedtls_tgt})
+            get_target_property(nrl_mbedtls_tgt_type ${nrl_mbedtls_tgt} TYPE)
+            if(nrl_mbedtls_tgt_type STREQUAL "STATIC_LIBRARY")
+                list(APPEND nrl_mbedtls_group_libs "$<TARGET_FILE:${nrl_mbedtls_tgt}>")
+            endif()
+        endif()
+    endforeach()
+    if(nrl_mbedtls_group_libs)
+        target_link_libraries(${CMAKE_PROJECT_NAME}.elf PRIVATE
+            "-Wl,--start-group"
+            ${nrl_mbedtls_group_libs}
+            "-Wl,--end-group")
+    endif()
 endif()
