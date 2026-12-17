@@ -102,6 +102,13 @@ if(IDF_TARGET STREQUAL "esp32s31")
         # trips stringop-truncation inside Bluedroid's own BD_NAME strncpy
         # (bt_types.h). IDF code, not ours -- demote it for this component.
         target_compile_options(${bt_lib} PRIVATE -Wno-error=stringop-truncation)
+        # Korvo's 7 MiB app slot has tight headroom under -O2 (overflowed by
+        # ~9 KiB on rolling IDF 6.3). Bluedroid is host/control-plane code
+        # (SBC/Opus/AEC live in separate components), so size-optimize it on
+        # Korvo instead of widening the OTA partition layout.
+        if(NRL_BOARD_ID STREQUAL "NRL_BOARD_S31_KORVO")
+            target_compile_options(${bt_lib} PRIVATE -Os)
+        endif()
     endif()
 
     # Component requirement discovery runs before custom project variables are
