@@ -8,8 +8,8 @@ Object.assign(translations.en,{mediaConfig:'Media / Nanny',aprsConfig:'APRS'});
 Object.assign(translations.zh,{mediaConfig:'媒体/保姆',aprsConfig:'APRS'});
 Object.assign(translations.en,{signalingConfig:'Signaling / CTCSS'});
 Object.assign(translations.zh,{signalingConfig:'信令 / CTCSS'});
-Object.assign(translations.en,{remoteUpdating:'Installing firmware... {percent}%'});
-Object.assign(translations.zh,{remoteUpdating:'正在升级固件... {percent}%'});
+Object.assign(translations.en,{remoteUpdating:'Installing firmware... {percent}%',navDashboard:'Overview',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'Audio',navMore:'More',navGroupConn:'Connectivity',navGroupRadio:'Radio & Audio',navGroupSys:'Peripherals & System',themeToggle:'Theme',configApShort:'AP',stationIpShort:'STA',fmoConfig:'FMO Config',serialGpsConfig:'Serial / GPS Config',batteryConfig:'Battery',sensorStatus:'Sensors',radioConfig:'RF Module'});
+Object.assign(translations.zh,{remoteUpdating:'正在升级固件... {percent}%',navDashboard:'概览',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'音频',navMore:'更多',navGroupConn:'网络连接',navGroupRadio:'电台与音频',navGroupSys:'外设与系统',themeToggle:'切换主题',configApShort:'热点',stationIpShort:'联网',fmoConfig:'FMO配置',serialGpsConfig:'串口 / GPS 配置',batteryConfig:'电池',sensorStatus:'传感器',radioConfig:'射频模块'});
 function lang(){const s=localStorage.getItem('nrl_lang');if(s==='zh'||s==='en')return s;return navigator.language&&navigator.language.toLowerCase().startsWith('zh')?'zh':'en';}
 function t(k,values={}){const l=lang();let text=(translations[l]&&translations[l][k])||translations.en[k]||k;Object.entries(values).forEach(([name,value])=>{text=text.replace('{'+name+'}',String(value));});return text;}
 function localizeApiError(message){const keys={'Use an HTTPS server URL':'useHttpsServerUrl','Use an HTTP or HTTPS server URL':'useHttpsServerUrl','Configure the OTA server first':'configureOtaFirst','Select a released version':'selectReleasedVersion','Request failed':'requestFailed'};return keys[message]?t(keys[message]):message;}
@@ -65,6 +65,11 @@ if(checkRemote)checkRemote.addEventListener('click',async()=>{try{const serverUr
 if(installRemote)installRemote.addEventListener('click',async()=>{const version=releaseList.value;if(!version)return;if(!confirm(t('confirmInstall',{version})))return;try{await remotePost('/ota/install',{version});remoteInstallPolling=true;remoteSawUpdating=false;setRemoteMessage('remoteDownloading');startRemotePolling(300000);}catch(error){setRemoteMessage('remoteError',{error:localizeApiError(error.message)});}});
 if(releaseList)releaseList.addEventListener('change',()=>{const busy=!!(lastRemoteStatus&&(lastRemoteStatus.checking||lastRemoteStatus.updating))||remoteInstallPolling;installRemote.disabled=busy||!releaseList.value;});
 
+function toggleUpdateTheme(){const next=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=next;try{localStorage.setItem('nrl_theme',next);}catch(_){}}
+['theme-toggle','theme-toggle-mobile'].forEach((id)=>{const b=document.getElementById(id);if(b)b.addEventListener('click',toggleUpdateTheme);});
+function openUpdateSidebar(open){const sb=document.getElementById('app-sidebar'),bd=document.getElementById('drawer-backdrop');if(sb)sb.classList.toggle('open',!!open);if(bd)bd.classList.toggle('open',!!open);}
+['sidebar-open','bottom-more'].forEach((id)=>{const b=document.getElementById(id);if(b)b.addEventListener('click',()=>openUpdateSidebar(true));});
+['sidebar-close','drawer-backdrop'].forEach((id)=>{const b=document.getElementById(id);if(b)b.addEventListener('click',()=>openUpdateSidebar(false));});
 applyLanguage(lang());
 document.querySelectorAll('input[name="lang"]').forEach((radio)=>{radio.addEventListener('change',function(){if(this.checked)applyLanguage(this.value);});});
 refreshRemote();

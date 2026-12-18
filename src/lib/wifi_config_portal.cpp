@@ -21,6 +21,7 @@
 #include "../app/driver/i2c_device_discovery.h"
 #include "../app/driver/bh4tdv_rf_io.h"
 #include "../app/driver/sr110u.h"
+#include "../app/driver/status_io.h"
 #include "../app/driver/vox.h"
 #include "../services/radio_config.h"
 #include "../services/ai_assistant.h"
@@ -53,7 +54,9 @@
 #include <esp_partition.h>
 #include <esp_system.h>
 #include <esp_timer.h>
+#include <esp_wifi.h>
 #include <lwip/sockets.h>
+#include <nvs.h>
 
 #include <ctype.h>
 #include <stdio.h>
@@ -336,6 +339,8 @@ bool s_boot_pressed = false;
 bool s_update_reboot_pending = false;
 unsigned long s_boot_press_started_ms = 0UL;
 unsigned long s_update_reboot_at_ms = 0UL;
+volatile bool s_wifi_apply_pending = false;
+unsigned long s_wifi_apply_at_ms = 0UL;
 
 static inline unsigned long nowMsCfg()
 {
@@ -416,7 +421,9 @@ static std::string buildApSsid()
 
 static void redirectToPortal()
 {
-    s_server.sendHeader("Location", "/");
+    // Phone captive-portal popups land straight on the clean Wi-Fi setup wizard
+    // while disconnected; once online, redirect to the main Dashboard.
+    s_server.sendHeader("Location", nrlNetworkConnected() ? "/" : "/setup");
     s_server.send(302, "text/plain", "");
 }
 
@@ -426,6 +433,26 @@ static esp_err_t handleFavicon(httpd_req_t *req)
     s_server.sendHeader("Cache-Control", "max-age=86400");
     s_server.send(204, "image/x-icon", "");
     return ESP_OK;
+}
+
+// Copy the latest driver scan cache into s_wifi_scan_cache without starting
+// a live radio scan (which would hop channels and drop AP clients).
+static void syncWifiScanCacheFromDriver()
+{
+    NrlWifiScanResult results[kWifiScanCacheMax];
+    const size_t got = nrlWifiScanGetCache(results, kWifiScanCacheMax);
+    if (got == 0u) {
+        return;
+    }
+    s_wifi_scan_count = 0;
+    for (size_t i = 0; i < got && static_cast<size_t>(s_wifi_scan_count) < kWifiScanCacheMax; ++i) {
+        if (results[i].ssid[0] == '\0') {
+            continue;
+        }
+        s_wifi_scan_cache[s_wifi_scan_count].ssid = results[i].ssid;
+        s_wifi_scan_cache[s_wifi_scan_count].rssi = results[i].rssi;
+        ++s_wifi_scan_count;
+    }
 }
 
 // Scan nearby WiFi and store the result in s_wifi_scan_cache.
@@ -438,16 +465,7 @@ static void performWifiPrescan()
         return;
     }
 
-    NrlWifiScanResult results[kWifiScanCacheMax];
-    const size_t got = nrlWifiScanGetCache(results, kWifiScanCacheMax);
-    for (size_t i = 0; i < got && static_cast<size_t>(s_wifi_scan_count) < kWifiScanCacheMax; ++i) {
-        if (results[i].ssid[0] == '\0') {
-            continue;
-        }
-        s_wifi_scan_cache[s_wifi_scan_count].ssid = results[i].ssid;
-        s_wifi_scan_cache[s_wifi_scan_count].rssi = results[i].rssi;
-        ++s_wifi_scan_count;
-    }
+    syncWifiScanCacheFromDriver();
     ESP_LOGI(TAG, "pre-scan cached %d WiFi networks", s_wifi_scan_count);
 }
 
@@ -1210,6 +1228,14 @@ static void sendConfigPage(const char *title,
                            const bool home_page = false)
 {
     const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
+    std::string active_path = "/";
+    if (s_server.req != nullptr && s_server.req->uri[0] != '\0') {
+        active_path = s_server.req->uri;
+        const size_t q = active_path.find('?');
+        if (q != std::string::npos) {
+            active_path.resize(q);
+        }
+    }
     const WifiConfigPortalPageState state = {
         .title = title,
         .headline = headline,
@@ -1224,6 +1250,7 @@ static void sendConfigPage(const char *title,
         .aprs_active = aprs_active,
         .signaling_active = signaling_active,
         .home_page = home_page,
+        .active_path = active_path.c_str(),
         .footer = footer,
     };
     sendChunkedHtml(200, WifiConfigPortalView_BuildConfigPage(config, state, form_sections));
@@ -1258,9 +1285,22 @@ static esp_err_t handleRoot(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t handleSetupPage(httpd_req_t *req)
+{
+    s_server.bind(req);
+    syncWifiScanCacheFromDriver();
+    const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
+    sendChunkedHtml(200, WifiConfigPortalView_BuildSetupPage(
+                             config,
+                             s_wifi_scan_cache,
+                             static_cast<size_t>(s_wifi_scan_count)));
+    return ESP_OK;
+}
+
 static esp_err_t handleWifiPage(httpd_req_t *req)
 {
     s_server.bind(req);
+    syncWifiScanCacheFromDriver();
     const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
     sendConfigPage((std::string(NRL_FIRMWARE_NAME) + " WiFi Config").c_str(),
                    "WiFi Config",
@@ -1368,26 +1408,28 @@ static esp_err_t handleVoxLevel(httpd_req_t *req)
 }
 
 static const char kFmoPage[] = R"FMO(<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FMO</title>
-<link rel="stylesheet" href="/portal.css?v={{VERSION}}-assets1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FMO · NRL-ESP32</title>
+<script>(function(){var t=localStorage.getItem('nrl_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)t='dark';if(t==='dark')document.documentElement.dataset.theme='dark';})();</script>
+<link rel="stylesheet" href="/portal.css?v={{VERSION}}-v3">
 <style>
 .fmo-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .mono{word-break:break-all}
-.ok{color:#087d37}.bad{color:#b42318}
-</style></head><body><main class="shell">
-<div class="topbar">
-<div>
-<h1 data-i18n="fmoHeadline">FMO-V4 Link</h1>
-<p class="sub" data-i18n="fmoIntro">Servers are discovered automatically via APRS-IS (usually within minutes). An FMO identity certificate is not a TLS certificate; all three JSON files must belong to the same identity.</p>
-</div>
-<div class="status">
-<div><span data-i18n="configAp">Config AP</span><strong class="mono">{{AP_IP}}</strong></div>
-<div><span data-i18n="stationIp">Station IP</span><strong class="mono">{{STA_IP}}</strong></div>
-<div class="language"><span class="lang-label" data-i18n="language">Language</span><div id="language-select" class="lang-radio"><label><input type="radio" name="lang" value="en">English</label><label><input type="radio" name="lang" value="zh">中文</label></div></div>
-</div>
-</div>
-<p class="back-home"><a href="/" data-i18n="backHome">&larr; Back to home</a></p>
+.ok{color:var(--ok)}.bad{color:var(--danger)}
+</style></head><body><div class="app-shell">
+<aside class="sidebar" id="app-sidebar" aria-label="Navigation">
+<div class="sidebar-brand"><a class="brand-link" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/></svg></span><span class="brand-text"><strong>NRL-ESP32</strong><span class="brand-ver mono">v{{VERSION}}</span></span></a><button type="button" class="icon-only mobile-only" id="sidebar-close" aria-label="Close menu">&times;</button></div>
+<nav class="sidebar-nav" id="sidebar-nav">{{SIDEBAR_NAV}}</nav>
+<div class="sidebar-footer"><button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme"><span class="theme-icon" aria-hidden="true">◐</span><span data-i18n="themeToggle">Theme</span></button><div id="language-select" class="lang-segmented" role="radiogroup"><label><input type="radio" name="lang" value="en"><span>EN</span></label><label><input type="radio" name="lang" value="zh"><span>中文</span></label></div></div>
+</aside>
+<div class="drawer-backdrop" id="drawer-backdrop"></div>
+<div class="app-main">
+<header class="app-header">
+<div class="header-left"><button type="button" class="icon-only mobile-only" id="sidebar-open" aria-label="Open menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button><span class="header-brand mobile-only">NRL-ESP32</span><span class="pill">FMO-V4</span></div>
+<div class="header-right"><span class="ip-chip mono"><span data-i18n="configApShort">AP</span> {{AP_IP}}</span><span class="ip-chip mono"><span data-i18n="stationIpShort">STA</span> {{STA_IP}}</span><button type="button" class="icon-only mobile-only" id="theme-toggle-mobile" aria-label="Toggle theme">◐</button></div>
+</header>
+<main class="app-content">
+<div class="page-head"><div><h1 data-i18n="fmoHeadline">FMO-V4 Link</h1><p class="sub" data-i18n="fmoIntro">Servers are discovered automatically via APRS-IS (usually within minutes). An FMO identity certificate is not a TLS certificate; all three JSON files must belong to the same identity.</p></div></div>
 <section class="panel"><h2 data-i18n="fmoLink">连接与发射</h2><form id="cfg"><div class="grid">
 <div><label class="fmo-row"><input type="checkbox" name="enabled" value="1" id="enabled"><span data-i18n="fmoConnect">连接所选 FMO 服务器</span></label>
 <label class="fmo-row"><input type="checkbox" name="transmit" value="1" id="transmit"><span data-i18n="fmoTransmit">将 PTT/SQL 麦克风上行切换到 FMO</span></label>
@@ -1405,7 +1447,7 @@ static const char kFmoPage[] = R"FMO(<!doctype html><html lang="en"><head>
 <section class="panel"><h2>服务器广播（FMO-V4 STATION）</h2><form id="bcfg"><div class="grid"><label class="fmo-row"><input type="checkbox" name="bcast_enabled" value="1" id="bc_enabled">启用 APRS-IS 周期广播</label><label>周期<select name="bcast_mode" id="bc_mode"><option value="2">5 分钟</option><option value="3">10 分钟</option><option value="4">60 分钟</option></select></label><label>国家码（2 字母，手填）<input name="bcast_country" id="bc_country" maxlength="2" placeholder="CN"></label><label>SSID（0-15，0=不带）<input name="bcast_ssid" id="bc_ssid" type="number" min="0" max="15" placeholder="0"></label><label>覆盖半径 km<input name="bcast_cover_km" id="bc_cover" type="number" min="0" max="5000"></label><label>服务器名称（线上 UTF-8）<input name="bcast_name" id="bc_name" maxlength="32" placeholder="留空=当前服务器名"></label><label>广播 host<input name="bcast_host" id="bc_host" maxlength="63" placeholder="留空=当前 FMO host"></label><label>广播端口<input name="bcast_port" id="bc_port" type="number" min="0" max="65535" placeholder="0=当前 FMO 端口"></label><label>在线/峰值（0=自动）<div class="fmo-row"><input name="bcast_online" id="bc_online" type="number" min="0"><input name="bcast_peak" id="bc_peak" type="number" min="0"></div><div class="hint" id="bc_auto">填 0 使用自动</div></label></div><input type="hidden" name="bcast_present" value="1"><button type="submit">保存广播配置</button></form><div class="fmo-row" style="margin-top:6px"><button type="button" id="own_connect">连接我的服务器</button><button type="button" id="bc_now">立即广播</button></div><p class="hint">「连接我的服务器」：以上方“广播 host/端口”为地址直连自有服务器，服务器身份（呼号/UID/指纹）取本机证书，同呼号自动以 super 角色登录，无需等待 APRS 发现；登录成功后门控通过，即可启用周期广播或点「立即广播」。</p><p id="bstat" class="mono hint">加载中…</p><p class="hint">门控：MQTT 已连接、实际登录角色为 super（admin 暂不等同）、服务器呼号==本机证书呼号、APRS-IS logresp verified、SNTP 已同步；另有 60 秒最小限速。坐标取当前位置（GPS 新鲜优先，否则默认坐标）。远程关停（SERVER_REMOTE_CONTROL）未实现。</p></section>
 <section class="panel"><h2>个人信标（FMO-V4 BEACON）</h2><form id="ncfg"><div class="grid"><label class="fmo-row"><input type="checkbox" name="bcn_enabled" value="1" id="nb_enabled">启用个人信标（固定 10 分钟周期）</label><label>SSID（0-15，0=不带）<input name="bcn_ssid" id="nb_ssid" type="number" min="0" max="15" placeholder="0"></label><label>频率 MHz（20-500，4 位小数）<input name="bcn_freq" id="nb_freq" maxlength="10" placeholder="439.1625"></label><label>天线高度 m（0=不播 HEIGHT）<input name="bcn_height" id="nb_height" type="number" min="0" max="65535"></label><label>电台 RIG（≤16 字符，线上 UTF-8）<input name="bcn_rig" id="nb_rig" placeholder="留空=不播 RIG"></label><label>天线 ANT（≤16 字符，线上 UTF-8）<input name="bcn_ant" id="nb_ant" placeholder="留空=不播 ANT"></label><label>APRS 个性消息 APFMO2（≤64 字符）<input name="bcn_aprs_msg" id="nb_msg" placeholder="信标成功后跟发，留空=不发"></label><label>登录公告 APFMO1（≤128 字符）<input name="bcn_notice" id="nb_notice" placeholder="服务器广播成功后跟发，留空=不发"></label><label>QSO 消息（仅存储，≤128 字符）<input name="bcn_qso_msg" id="nb_qso" placeholder="传输机制待研究"></label></div><input type="hidden" name="bcn_present" value="1"><button type="submit">保存信标配置</button></form><p id="nstat" class="mono hint">加载中…</p><p class="hint">门控：APRS-IS logresp verified + 证书就绪 + 频率&gt;0；固定 10 分钟周期 + 60 秒最小限速，不依赖服务器/super 角色。文本禁英文逗号；线上 RIG/ANT/消息/公告为 UTF-8（与签名 TBS 内一致）。整条信标帧 ≤512 字符，超长放弃。APFMO1 公告的名称/在线/峰值沿用服务器广播生效值。</p></section>
 <script>
-const fmoI18n={en:{language:'Language',configAp:'Config AP',stationIp:'Station IP',backHome:'← Back to home',fmoHeadline:'FMO-V4 Link',fmoIntro:'Servers are discovered automatically via APRS-IS (usually within minutes). An FMO identity certificate is not a TLS certificate; all three JSON files must belong to the same identity.',fmoLink:'Link & Transmit',fmoConnect:'Connect to the selected FMO server',fmoTransmit:'Switch PTT/SQL mic uplink to FMO',fmoFavTitle:'Favorite Servers',fmoFavEmpty:'No favorites yet: tap ☆ in the server list below; tap Select or a favorite name to switch servers.',fmoSrvTitle:'Servers',fmoColName:'Name',fmoColCall:'Callsign',fmoColOnline:'Online',fmoColSeen:'Last seen',fmoSrvEmpty:'Waiting for discovery…',fmoSearch:'Search name/callsign/host',fmoNoMatch:'No matching servers',fmoPrev:'Prev',fmoNext:'Next',stOff:'Disconnected',stConnecting:'Connecting…',stConnected:'Connected',stFailed:'Connect failed',btnSelect:'Select',btnRemove:'Remove'},zh:{language:'语言',configAp:'配置热点',stationIp:'联网地址',backHome:'← 返回导航首页',fmoHeadline:'FMO‑V4 通联',fmoIntro:'服务器通过 APRS‑IS 自动发现（通常数分钟内出现）。FMO 身份证书不是 TLS 证书，三份 JSON 必须来自同一身份。',fmoLink:'连接与发射',fmoConnect:'连接所选 FMO 服务器',fmoTransmit:'将 PTT/SQL 麦克风上行切换到 FMO',fmoFavTitle:'收藏服务器',fmoFavEmpty:'暂无收藏：在下方服务器列表点 ☆ 添加；点“选择”或收藏名立即切换服务器。',fmoSrvTitle:'服务器列表',fmoColName:'名称',fmoColCall:'呼号',fmoColOnline:'在线',fmoColSeen:'最近上线',fmoSrvEmpty:'等待发现…',fmoSearch:'搜索 名称/呼号/host',fmoNoMatch:'无匹配服务器',fmoPrev:'上一页',fmoNext:'下一页',stOff:'未连接',stConnecting:'连接中…',stConnected:'已连接',stFailed:'连接失败',btnSelect:'选择',btnRemove:'移除'}};
+const fmoI18n={en:{language:'Language',configAp:'Config AP',stationIp:'Station IP',configApShort:'AP',stationIpShort:'STA',themeToggle:'Theme',navDashboard:'Overview',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'Audio',navMore:'More',navGroupConn:'Connectivity',navGroupRadio:'Radio & Audio',navGroupSys:'Peripherals & System',wifiConfig:'WiFi Config',nrlConfig:'NRL Config',fmoConfig:'FMO Config',audioSettings:'Audio Settings',mediaConfig:'Media / Nanny',aprsConfig:'APRS',signalingConfig:'Signaling / CTCSS',serialGpsConfig:'Serial / GPS Config',firmwareUpdate:'Firmware Update',batteryConfig:'Battery',sensorStatus:'Sensors',radioConfig:'RF Module',backHome:'← Back to home',fmoHeadline:'FMO-V4 Link',fmoIntro:'Servers are discovered automatically via APRS-IS (usually within minutes). An FMO identity certificate is not a TLS certificate; all three JSON files must belong to the same identity.',fmoLink:'Link & Transmit',fmoConnect:'Connect to the selected FMO server',fmoTransmit:'Switch PTT/SQL mic uplink to FMO',fmoFavTitle:'Favorite Servers',fmoFavEmpty:'No favorites yet: tap ☆ in the server list below; tap Select or a favorite name to switch servers.',fmoSrvTitle:'Servers',fmoColName:'Name',fmoColCall:'Callsign',fmoColOnline:'Online',fmoColSeen:'Last seen',fmoSrvEmpty:'Waiting for discovery…',fmoSearch:'Search name/callsign/host',fmoNoMatch:'No matching servers',fmoPrev:'Prev',fmoNext:'Next',stOff:'Disconnected',stConnecting:'Connecting…',stConnected:'Connected',stFailed:'Connect failed',btnSelect:'Select',btnRemove:'Remove'},zh:{language:'语言',configAp:'配置热点',stationIp:'联网地址',configApShort:'热点',stationIpShort:'联网',themeToggle:'切换主题',navDashboard:'概览',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'音频',navMore:'更多',navGroupConn:'网络连接',navGroupRadio:'电台与音频',navGroupSys:'外设与系统',wifiConfig:'WiFi配置',nrlConfig:'NRL配置',fmoConfig:'FMO配置',audioSettings:'音频设置',mediaConfig:'媒体/保姆',aprsConfig:'APRS',signalingConfig:'信令 / CTCSS',serialGpsConfig:'串口 / GPS 配置',firmwareUpdate:'固件升级',batteryConfig:'电池',sensorStatus:'传感器',radioConfig:'射频模块',backHome:'← 返回导航首页',fmoHeadline:'FMO‑V4 通联',fmoIntro:'服务器通过 APRS‑IS 自动发现（通常数分钟内出现）。FMO 身份证书不是 TLS 证书，三份 JSON 必须来自同一身份。',fmoLink:'连接与发射',fmoConnect:'连接所选 FMO 服务器',fmoTransmit:'将 PTT/SQL 麦克风上行切换到 FMO',fmoFavTitle:'收藏服务器',fmoFavEmpty:'暂无收藏：在下方服务器列表点 ☆ 添加；点“选择”或收藏名立即切换服务器。',fmoSrvTitle:'服务器列表',fmoColName:'名称',fmoColCall:'呼号',fmoColOnline:'在线',fmoColSeen:'最近上线',fmoSrvEmpty:'等待发现…',fmoSearch:'搜索 名称/呼号/host',fmoNoMatch:'无匹配服务器',fmoPrev:'上一页',fmoNext:'下一页',stOff:'未连接',stConnecting:'连接中…',stConnected:'已连接',stFailed:'连接失败',btnSelect:'选择',btnRemove:'移除'}};
 function fmoLang(){const s=localStorage.getItem('nrl_lang');if(s==='zh'||s==='en')return s;return navigator.language&&navigator.language.toLowerCase().startsWith('zh')?'zh':'en';}
 function fmoApply(l){document.documentElement.lang=l==='zh'?'zh-CN':'en';document.querySelectorAll('input[name="lang"]').forEach(r=>{r.checked=r.value===l;});document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(fmoI18n[l]&&fmoI18n[l][k])el.textContent=fmoI18n[l][k];});document.querySelectorAll('[data-i18n-ph]').forEach(el=>{const k=el.getAttribute('data-i18n-ph');if(fmoI18n[l]&&fmoI18n[l][k])el.placeholder=fmoI18n[l][k];});const h=document.querySelector('h1');if(h)document.title=h.textContent;}
 document.querySelectorAll('input[name="lang"]').forEach(r=>{r.addEventListener('change',()=>{localStorage.setItem('nrl_lang',r.value);fmoApply(r.value);});});
@@ -1443,14 +1485,24 @@ qso_call.onclick=()=>qsoAct('call');qso_answer.onclick=()=>qsoAct('answer');qso_
 async function actPost(saveOnly){const body=new URLSearchParams({cert_host:act_host.value});if(saveOnly)body.set('save_only','1');act_stat.className='mono hint';act_stat.textContent=saveOnly?'保存中…':'正在获取证书（约需数秒）…';try{const r=await fetch('/fmo/activate',{method:'POST',body});const t=await r.text();if(!r.ok)throw Error(t);act_stat.className='mono ok';act_stat.textContent=t;refresh()}catch(e){act_stat.className='mono bad';act_stat.textContent=e.message||String(e)}}
 act_save.onclick=()=>actPost(true);act_run.onclick=()=>actPost(false);
 (async()=>{try{const r=await fetch('/fmo/status',{cache:'no-store'}),j=await r.json();if(j.activate){if(j.activate.mac)act_mac.textContent=j.activate.mac;if(j.activate.host&&document.activeElement!==act_host)act_host.value=j.activate.host;if(j.activate.last){act_stat.className='mono hint';act_stat.textContent=`上次：${j.activate.last}${j.activate.last_epoch?` / ${new Date(j.activate.last_epoch*1000).toLocaleString()}`:''}`}}}catch(e){}})();
-refresh();setInterval(refresh,3000);
-</script></main></body></html>)FMO";
+refresh();setInterval(()=>{if(!document.hidden)refresh();},3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+function fmoToggleTheme(){const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('nrl_theme',n);}catch(_){}}
+['theme-toggle','theme-toggle-mobile'].forEach(id=>{const b=document.getElementById(id);if(b)b.onclick=fmoToggleTheme;});
+function fmoSidebar(o){const sb=document.getElementById('app-sidebar'),bd=document.getElementById('drawer-backdrop');if(sb)sb.classList.toggle('open',!!o);if(bd)bd.classList.toggle('open',!!o);}
+['sidebar-open','bottom-more'].forEach(id=>{const b=document.getElementById(id);if(b)b.onclick=()=>fmoSidebar(true);});
+['sidebar-close','drawer-backdrop'].forEach(id=>{const b=document.getElementById(id);if(b)b.onclick=()=>fmoSidebar(false);});
+</script></main></div>
+<nav class="bottom-nav" aria-label="Quick navigation"><a href="/"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span data-i18n="navDashboard">Overview</span></a><a href="/wifi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg><span data-i18n="navWifi">Wi-Fi</span></a><a href="/nrl"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/></svg><span data-i18n="navNrl">NRL</span></a><a href="/audio"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span data-i18n="navAudio">Audio</span></a><button type="button" id="bottom-more" aria-label="More"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg><span data-i18n="navMore">More</span></button></nav>
+</div></body></html>)FMO";
 
 static void replaceFmoToken(std::string &html, const char *token, const std::string &value)
 {
-    const size_t pos = html.find(token);
-    if (pos != std::string::npos) {
-        html.replace(pos, strlen(token), value);
+    const size_t token_len = strlen(token);
+    if (token_len == 0u) return;
+    size_t pos = 0u;
+    while ((pos = html.find(token, pos)) != std::string::npos) {
+        html.replace(pos, token_len, value);
+        pos += value.size();
     }
 }
 
@@ -1469,6 +1521,7 @@ static esp_err_t handleFmoPage(httpd_req_t *req)
     }
     replaceFmoToken(html, "{{STA_IP}}", ip_buf);
     replaceFmoToken(html, "{{VERSION}}", NRL_FIRMWARE_VERSION);
+    replaceFmoToken(html, "{{SIDEBAR_NAV}}", WifiConfigPortalView_BuildSidebarNav("/fmo"));
     sendChunkedHtml(200, html);
     return ESP_OK;
 }
@@ -2613,8 +2666,9 @@ static esp_err_t handleAprsStations(httpd_req_t *req)
 static esp_err_t handleScan(httpd_req_t *req)
 {
     s_server.bind(req);
-    // Serve the cache captured before the AP started. No live scan -- a live
-    // scan hops channels and drops the portal client that is connected now.
+    syncWifiScanCacheFromDriver();
+    // Serve the cache captured before the AP started or by background scans.
+    // No live scan -- a live scan hops channels and drops the portal client.
     std::string json = "[";
     for (int i = 0; i < s_wifi_scan_count; ++i) {
         if (i != 0) {
@@ -2714,6 +2768,7 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
                  static_cast<unsigned>(s_server.arg(s_server.argName(i).c_str()).size()));
     }
     bool ok = true;
+    const char *save_error = nullptr;
 
     ExternalRadioConfig before_snapshot = {};
     bool have_snapshot = false;
@@ -2740,10 +2795,19 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
         }
         wifi_profiles_changed = ok;
     } else if (s_server.hasArg("wifi_ssid")) {
+        const std::string ssid = s_server.arg("wifi_ssid");
         const std::string password = s_server.hasArg("wifi_password")
                                          ? s_server.arg("wifi_password") : std::string();
-        ok = EXTERNAL_RADIO_AddWifiProfile(s_server.arg("wifi_ssid").c_str(),
-                                           password.c_str(), false);
+        if (ssid.empty()) {
+            ok = false;
+            save_error = "请选择 WiFi 名称 / Select a WiFi SSID";
+        } else {
+            ok = EXTERNAL_RADIO_AddWifiProfile(ssid.c_str(), password.c_str(), false) &&
+                 EXTERNAL_RADIO_SetWifiEnabled(true, false);
+            if (!ok) {
+                save_error = "WiFi 参数无效 / Invalid WiFi SSID or password";
+            }
+        }
         wifi_profiles_changed = ok;
     }
     if (ok && s_server.hasArg("wifi_dhcp_present")) {
@@ -2771,28 +2835,38 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
     }
     if (ok) {
         ok = EXTERNAL_RADIO_SaveConfig();
+        if (!ok) {
+            save_error = "保存配置到 Flash 失败 / Failed to save config to NVS";
+        }
     }
 
+    bool restart_wifi = false;
     const ExternalRadioConfig *after = EXTERNAL_RADIO_GetConfig();
     if (ok && after != nullptr && have_snapshot) {
         logChangedFields(&before_snapshot, after);
-        const bool restart_wifi = wifi_profiles_changed ||
-                                  strcmp(before_snapshot.wifi_ssid, after->wifi_ssid) != 0 ||
-                                  strcmp(before_snapshot.wifi_password, after->wifi_password) != 0 ||
-                                  before_snapshot.wifi_dhcp_enabled != after->wifi_dhcp_enabled ||
-                                  before_snapshot.wifi_ip != after->wifi_ip ||
-                                  before_snapshot.wifi_netmask != after->wifi_netmask ||
-                                  before_snapshot.wifi_gateway != after->wifi_gateway ||
-                                  before_snapshot.wifi_dns != after->wifi_dns;
+        restart_wifi = wifi_profiles_changed ||
+                       strcmp(before_snapshot.wifi_ssid, after->wifi_ssid) != 0 ||
+                       strcmp(before_snapshot.wifi_password, after->wifi_password) != 0 ||
+                       before_snapshot.wifi_enabled != after->wifi_enabled ||
+                       before_snapshot.wifi_dhcp_enabled != after->wifi_dhcp_enabled ||
+                       before_snapshot.wifi_ip != after->wifi_ip ||
+                       before_snapshot.wifi_netmask != after->wifi_netmask ||
+                       before_snapshot.wifi_gateway != after->wifi_gateway ||
+                       before_snapshot.wifi_dns != after->wifi_dns;
         if (restart_wifi) {
-            ESP_LOGI(TAG,"[CFG] WiFi credentials changed, reconnecting to \"%s\"\n", after->wifi_ssid);
-            NRLAudioBridge_ApplyConfig(true, true);
+            ESP_LOGI(TAG,"[CFG] WiFi credentials changed, scheduling reconnect to \"%s\"\n", after->wifi_ssid);
         }
     } else if (!ok) {
-        ESP_LOGE(TAG, "WiFi config save via web failed (invalid params or EEPROM write error)");
+        ESP_LOGE(TAG, "WiFi config save via web failed (invalid params or NVS write error)");
     }
 
-    sendSavedFieldsJson(ok);
+    // Send the HTTP response BEFORE triggering WiFi reconnect so the phone
+    // reliably receives {"ok":true} before STA channel-switching disturbs AP.
+    sendSavedFieldsJson(ok, save_error);
+    if (restart_wifi) {
+        s_wifi_apply_at_ms = nowMsCfg() + 300UL;
+        s_wifi_apply_pending = true;
+    }
     return ESP_OK;
 }
 
@@ -3877,18 +3951,63 @@ static esp_err_t handleUpdate(httpd_req_t *req)
     return ESP_OK;
 }
 
-static void sendChunkedAsset(httpd_req_t *req, const char *content_type,
-                             const char *body, const size_t length)
+static const char *boardDisplayName()
 {
+#if NRL_BOARD == NRL_BOARD_GEZIPAI
+    return "Gezipai";
+#elif NRL_BOARD == NRL_BOARD_GEZIPAI_4G
+    return "Gezipai-4G";
+#elif NRL_BOARD == NRL_BOARD_BI4UMD
+    return "BI4UMD";
+#elif NRL_BOARD == NRL_BOARD_BH4TDV_RF
+    return "BH4TDV-RF";
+#elif NRL_BOARD == NRL_BOARD_BH4TDV
+    return "BH4TDV";
+#elif NRL_BOARD == NRL_BOARD_BH4TDV_2900W
+    return "BH4TDV-2900W";
+#elif NRL_BOARD == NRL_BOARD_S31_KORVO
+    return "S31-Korvo";
+#elif NRL_BOARD == NRL_BOARD_S31_FUNCTION_COREBOARD
+    return "S31-Core";
+#elif NRL_BOARD == NRL_BOARD_ESP_MOSAICO
+    return "ESP-Mosaico";
+#else
+    return "NRL-ESP32";
+#endif
+}
+
+static void sendGzippedAsset(httpd_req_t *req, const char *content_type,
+                             const uint8_t *gz_data, const size_t gz_len,
+                             const char *etag)
+{
+    if (etag != nullptr && etag[0] != '\0') {
+        const size_t inm_len = httpd_req_get_hdr_value_len(req, "If-None-Match");
+        if (inm_len > 0u && inm_len < 128u) {
+            char inm[128] = {};
+            if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK &&
+                strstr(inm, etag) != nullptr) {
+                httpd_resp_set_status(req, "304 Not Modified");
+                httpd_resp_set_hdr(req, "ETag", etag);
+                httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+                httpd_resp_send(req, nullptr, 0);
+                return;
+            }
+        }
+    }
+
     httpd_resp_set_status(req, "200 OK");
     httpd_resp_set_type(req, content_type);
-    // Development builds are often flashed repeatedly without changing the
-    // firmware version. Revalidate assets so a normal page refresh cannot keep
-    // an older portal.js that does not match the newly flashed HTML.
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    httpd_resp_set_hdr(req, "Vary", "Accept-Encoding");
+    if (etag != nullptr && etag[0] != '\0') {
+        httpd_resp_set_hdr(req, "ETag", etag);
+    }
+    // Revalidate via ETag on reload so flashing new firmware immediately serves
+    // fresh assets while unchanged reloads return 304 (0 bytes).
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     constexpr size_t kChunkSize = 1024;
-    size_t remaining = length;
-    const char *cursor = body;
+    size_t remaining = gz_len;
+    const char *cursor = reinterpret_cast<const char *>(gz_data);
     while (remaining > 0) {
         const size_t n = (remaining < kChunkSize) ? remaining : kChunkSize;
         httpd_resp_send_chunk(req, cursor, n);
@@ -3900,25 +4019,195 @@ static void sendChunkedAsset(httpd_req_t *req, const char *content_type,
 
 static esp_err_t handlePortalCss(httpd_req_t *req)
 {
-    sendChunkedAsset(req, "text/css; charset=utf-8", kWifiConfigPortalCss, sizeof(kWifiConfigPortalCss) - 1);
+    sendGzippedAsset(req, "text/css; charset=utf-8",
+                     kWifiConfigPortalCssGz, kWifiConfigPortalCssGzLen,
+                     kWifiConfigPortalCssEtag);
     return ESP_OK;
 }
 
 static esp_err_t handlePortalJs(httpd_req_t *req)
 {
-    sendChunkedAsset(req, "application/javascript; charset=utf-8", kWifiConfigPortalJs, sizeof(kWifiConfigPortalJs) - 1);
+    sendGzippedAsset(req, "application/javascript; charset=utf-8",
+                     kWifiConfigPortalJsGz, kWifiConfigPortalJsGzLen,
+                     kWifiConfigPortalJsEtag);
     return ESP_OK;
 }
 
 static esp_err_t handleUpdateCss(httpd_req_t *req)
 {
-    sendChunkedAsset(req, "text/css; charset=utf-8", kWifiUpdatePortalCss, sizeof(kWifiUpdatePortalCss) - 1);
+    sendGzippedAsset(req, "text/css; charset=utf-8",
+                     kWifiUpdatePortalCssGz, kWifiUpdatePortalCssGzLen,
+                     kWifiUpdatePortalCssEtag);
     return ESP_OK;
 }
 
 static esp_err_t handleUpdateJs(httpd_req_t *req)
 {
-    sendChunkedAsset(req, "application/javascript; charset=utf-8", kWifiUpdatePortalJs, sizeof(kWifiUpdatePortalJs) - 1);
+    sendGzippedAsset(req, "application/javascript; charset=utf-8",
+                     kWifiUpdatePortalJsGz, kWifiUpdatePortalJsGzLen,
+                     kWifiUpdatePortalJsEtag);
+    return ESP_OK;
+}
+
+static esp_err_t handleApiStatus(httpd_req_t *req)
+{
+    s_server.bind(req);
+    const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
+    cJSON *root = cJSON_CreateObject();
+    if (root == nullptr) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "status JSON allocation failed");
+    }
+
+    char ap_ip_buf[16] = {};
+    nrlIpToString(nrlWifiApIp(), ap_ip_buf, sizeof(ap_ip_buf));
+    const uint32_t sta_ip = nrlNetworkIp();
+    char sta_ip_buf[16] = {};
+    if (sta_ip != 0u) {
+        nrlIpToString(sta_ip, sta_ip_buf, sizeof(sta_ip_buf));
+    }
+
+    int wifi_rssi = 0;
+    const bool wifi_connected = nrlWifiStaConnected();
+    if (wifi_connected) {
+        wifi_ap_record_t ap_info = {};
+        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
+            wifi_rssi = static_cast<int>(ap_info.rssi);
+        }
+    }
+
+    FmoConfig fmo_cfg = {};
+    FmoLinkStatus fmo_st = {};
+    FMO_GetConfig(&fmo_cfg);
+    FMO_GetLinkStatus(&fmo_st);
+
+    const int batt_mv = Display_GetBatteryCalibratedMv();
+
+    cJSON_AddStringToObject(root, "board", boardDisplayName());
+    cJSON_AddStringToObject(root, "version", NRL_FIRMWARE_VERSION);
+    cJSON_AddStringToObject(root, "callsign", cfg ? cfg->callsign : "");
+    cJSON_AddNumberToObject(root, "callsign_ssid", cfg ? cfg->callsign_ssid : 0);
+    cJSON_AddStringToObject(root, "ap_ip", ap_ip_buf);
+    cJSON_AddBoolToObject(root, "ap_active", nrlWifiApIsActive());
+    cJSON_AddStringToObject(root, "ap_ssid", buildApSsid().c_str());
+    cJSON_AddStringToObject(root, "sta_ip", sta_ip_buf);
+    cJSON_AddBoolToObject(root, "sta_connected", nrlNetworkConnected());
+    cJSON_AddBoolToObject(root, "wifi_connected", wifi_connected);
+    cJSON_AddStringToObject(root, "wifi_ssid", cfg ? cfg->wifi_ssid : "");
+    cJSON_AddBoolToObject(root, "wifi_enabled", cfg ? cfg->wifi_enabled : true);
+    cJSON_AddNumberToObject(root, "wifi_rssi", wifi_rssi);
+    cJSON_AddBoolToObject(root, "nrl_linked", STATUS_IO_NrlServerLinked());
+    cJSON_AddStringToObject(root, "server_host", cfg ? cfg->server_host : "");
+    cJSON_AddNumberToObject(root, "server_port", cfg ? cfg->server_port : 0);
+    cJSON_AddStringToObject(root, "voice_codec",
+                            NRLAudioBridge_GetVoiceCodec() == 1u ? "Opus" : "G.711");
+    cJSON_AddBoolToObject(root, "ptt_active", STATUS_IO_IsPttActive());
+    cJSON_AddBoolToObject(root, "sql_active", STATUS_IO_IsSqlActive());
+    cJSON_AddBoolToObject(root, "fmo_enabled", fmo_cfg.enabled);
+    cJSON_AddBoolToObject(root, "fmo_connected", fmo_st.connected);
+    cJSON_AddBoolToObject(root, "fmo_tx", FMO_IsTransmitSelected());
+    cJSON_AddStringToObject(root, "fmo_server",
+                            fmo_cfg.server.name[0] != '\0' ? fmo_cfg.server.name
+                                                           : fmo_cfg.server.host);
+    cJSON_AddNumberToObject(root, "uptime_s",
+                            static_cast<double>(esp_timer_get_time() / 1000000LL));
+    cJSON_AddNumberToObject(root, "heap_free",
+                            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+    cJSON_AddNumberToObject(root, "psram_free",
+                            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    cJSON_AddNumberToObject(root, "battery_mv", batt_mv);
+    cJSON_AddBoolToObject(root, "has_battery",
+                          NRL_BOARD_IS_GEZIPAI_FAMILY || batt_mv > 0);
+    cJSON *feats = cJSON_AddObjectToObject(root, "features");
+    if (feats != nullptr) {
+        cJSON_AddBoolToObject(feats, "fmo", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO));
+        cJSON_AddBoolToObject(feats, "aprs", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS));
+        cJSON_AddBoolToObject(feats, "signaling", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING));
+        cJSON_AddBoolToObject(feats, "media", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA));
+        cJSON_AddBoolToObject(feats, "serial", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL));
+    }
+
+    char *body = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (body == nullptr) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "status JSON serialization failed");
+    }
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(200, "application/json; charset=utf-8", body);
+    cJSON_free(body);
+    return ESP_OK;
+}
+
+static esp_err_t handleApiSystem(httpd_req_t *req)
+{
+    s_server.bind(req);
+    if (!s_server.bindPost(req)) {
+        s_server.send(400, "application/json; charset=utf-8",
+                      "{\"ok\":false,\"error\":\"form parse failed\"}");
+        return ESP_OK;
+    }
+    const std::string action = s_server.arg("action");
+    if (action == "reboot") {
+        s_update_reboot_pending = true;
+        s_update_reboot_at_ms = nowMsCfg() + 500UL;
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(200, "application/json; charset=utf-8",
+                      "{\"ok\":true,\"action\":\"reboot\"}");
+        return ESP_OK;
+    }
+    if (action == "reset_net") {
+        const bool ok = EXTERNAL_RADIO_ResetNetworkConfig();
+        if (ok) {
+            s_update_reboot_pending = true;
+            s_update_reboot_at_ms = nowMsCfg() + 500UL;
+        }
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(ok ? 200 : 500, "application/json; charset=utf-8",
+                      ok ? "{\"ok\":true,\"action\":\"reset_net\"}"
+                         : "{\"ok\":false,\"error\":\"reset failed\"}");
+        return ESP_OK;
+    }
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(400, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"unknown action\"}");
+    return ESP_OK;
+}
+
+static esp_err_t handleApiFeatures(httpd_req_t *req)
+{
+    s_server.bind(req);
+    if (!s_server.bindPost(req)) {
+        s_server.send(400, "application/json; charset=utf-8",
+                      "{\"ok\":false,\"error\":\"form parse failed\"}");
+        return ESP_OK;
+    }
+    const std::string name = s_server.arg("feature");
+    const bool enabled = (s_server.arg("enabled") == "1" || s_server.arg("enabled") == "true");
+    uint32_t bit = 0u;
+    if (name == "fmo") bit = PORTAL_FEAT_FMO;
+    else if (name == "aprs") bit = PORTAL_FEAT_APRS;
+    else if (name == "signaling") bit = PORTAL_FEAT_SIGNALING;
+    else if (name == "media") bit = PORTAL_FEAT_MEDIA;
+    else if (name == "serial") bit = PORTAL_FEAT_SERIAL;
+    if (bit == 0u) {
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(400, "application/json; charset=utf-8",
+                      "{\"ok\":false,\"error\":\"unknown feature\"}");
+        return ESP_OK;
+    }
+    const bool ok = WifiConfigPortal_SetFeatureEnabled(bit, enabled);
+    char body[192];
+    snprintf(body, sizeof(body),
+             "{\"ok\":%s,\"features\":{\"fmo\":%s,\"aprs\":%s,\"signaling\":%s,\"media\":%s,\"serial\":%s}}",
+             ok ? "true" : "false",
+             WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO) ? "true" : "false",
+             WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS) ? "true" : "false",
+             WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING) ? "true" : "false",
+             WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA) ? "true" : "false",
+             WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL) ? "true" : "false");
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(ok ? 200 : 500, "application/json; charset=utf-8", body);
     return ESP_OK;
 }
 
@@ -4018,7 +4307,9 @@ static esp_err_t handleSensorsPage(httpd_req_t *req)
     s_server.bind(req);
     static const char page[] = R"HTML(<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BH4TDV-RF 传感器</title><link rel="stylesheet" href="/portal.css"></head><body><main class="shell">
+<title>BH4TDV-RF 传感器</title>
+<script>(function(){var t=localStorage.getItem('nrl_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)t='dark';if(t==='dark')document.documentElement.dataset.theme='dark';})();</script>
+<link rel="stylesheet" href="/portal.css"></head><body><main class="shell">
 <p class="back-home"><a href="/">&larr; 返回首页</a></p><section class="panel">
 <div class="section-head"><h2>传感器实时数据</h2><span class="hint mono" id="stamp">--</span></div>
 <div class="status"><div><span>温度·气压模块</span><strong id="temp">--</strong></div>
@@ -4045,7 +4336,7 @@ heading.textContent=f(s.heading_deg,1,'°');mag.textContent=[s.magnetic_x_ut,s.m
 aht.textContent=s.aht20_status==='humidity_from_bme280'?'湿度来自 BME280（AHT20 与触摸 0x38 冲突，仍禁用）':(s.aht20_available?'AHT20：可用':'AHT20：与触摸屏地址 0x38 冲突，已安全禁用');
 showI2c(s);stamp.textContent='更新 '+new Date().toLocaleTimeString();}catch(e){stamp.textContent='读取失败';}}
 i2cScan.onclick=async()=>{i2cScan.disabled=true;i2cList.textContent='Scanning...';try{const r=await fetch('/sensors/i2c-scan',{method:'POST'});if(!r.ok)throw new Error();showI2c(await r.json());}catch(e){i2cList.textContent='Scan failed or already running';}finally{i2cScan.disabled=false;}};
-refresh();setInterval(refresh,2000);</script></body></html>)HTML";
+refresh();setInterval(()=>{if(!document.hidden)refresh();},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});</script></body></html>)HTML";
     s_server.sendHeader("Cache-Control", "no-store");
     s_server.send(200, "text/html; charset=utf-8", page);
     return ESP_OK;
@@ -4193,7 +4484,9 @@ static esp_err_t handleRadioPage(httpd_req_t *req)
     s_server.bind(req);
     static const char page[] = R"HTML(<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BH4TDV-RF 射频模块</title><link rel="stylesheet" href="/portal.css"></head><body><main class="shell">
+<title>BH4TDV-RF 射频模块</title>
+<script>(function(){var t=localStorage.getItem('nrl_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)t='dark';if(t==='dark')document.documentElement.dataset.theme='dark';})();</script>
+<link rel="stylesheet" href="/portal.css"></head><body><main class="shell">
 <p class="back-home"><a href="/">&larr; 返回首页</a></p>
 <p class="hint" id="mod-tip" hidden>未连接 SR-110V 或 SR-110U 段模块</p>
 <section class="panel" id="mod-sec">
@@ -4259,7 +4552,7 @@ if(!chkFreq($('rxf'))||!chkFreq($('txf'))){$('msg').textContent='频率超出范
 const body=new URLSearchParams(new FormData(e.target));
 try{const r=await fetch('/save_radio',{method:'POST',body});const t=await r.text();
 $('msg').textContent=r.ok?'已保存：'+t:'保存失败：'+t;if(r.ok)loaded=false;}catch(err){$('msg').textContent='保存失败：'+err;}refresh();};
-refresh();setInterval(refresh,3000);
+refresh();setInterval(()=>{if(!document.hidden)refresh();},3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 ['rxf','txf'].forEach(id=>$(id).addEventListener('input',e=>chkFreq(e.target)));
 </script></main></body></html>)HTML";
     s_server.sendHeader("Cache-Control", "no-store");
@@ -4336,7 +4629,7 @@ static void ensureServerRunning()
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
-    cfg.max_uri_handlers = 56; // kRoutes is 55 entries with all board options enabled; leave headroom
+    cfg.max_uri_handlers = 64; // kRoutes has 57 entries with all board options enabled; leave headroom
     // The IDF default allows seven HTTP clients and uses another three
     // sockets internally. With the default LWIP socket pool that can consume
     // every descriptor before APRS, NRL, SMB playback or OTA opens one.
@@ -4364,6 +4657,7 @@ static void ensureServerRunning()
     };
     static const UriEntry kRoutes[] = {
         { "/",                     HTTP_GET,  handleRoot },
+        { "/setup",                HTTP_GET,  handleSetupPage },
         { "/wifi",                 HTTP_GET,  handleWifiPage },
         { "/nrl",                  HTTP_GET,  handleNrlPage },
         { "/battery",              HTTP_GET,  handleBatteryPage },
@@ -4416,6 +4710,9 @@ static void ensureServerRunning()
         { "/update.css",           HTTP_GET,  handleUpdateCss },
         { "/update.js",            HTTP_GET,  handleUpdateJs },
         { "/ping",                 HTTP_GET,  handlePing },
+        { "/api/status",           HTTP_GET,  handleApiStatus },
+        { "/api/system",           HTTP_POST, handleApiSystem },
+        { "/api/features",         HTTP_POST, handleApiFeatures },
         { "/api/at",               HTTP_POST, handleLocalAt },
         { "/favicon.ico",          HTTP_GET,  handleFavicon },
         { "/generate_204",         HTTP_GET,  handleCaptiveRedirect },
@@ -4492,6 +4789,11 @@ void WifiConfigPortal_Poll(void)
     if (s_dns_started) {
         NRL_CaptiveDNS_Poll();
     }
+    if (s_wifi_apply_pending &&
+        static_cast<long>(nowMsCfg() - s_wifi_apply_at_ms) >= 0L) {
+        s_wifi_apply_pending = false;
+        NRLAudioBridge_ApplyConfig(true, true);
+    }
     // esp_http_server runs its own task; no per-loop polling needed.
     if (s_update_reboot_pending && (nowMsCfg() - s_update_reboot_at_ms) < 0x80000000UL) {
         ESP_LOGI(TAG, "OTA reboot now");
@@ -4505,4 +4807,85 @@ void WifiConfigPortal_EnterFallbackMode(void)
     // Hand off to WifiConfigPortal_Poll() on nrl_main_loop so AP/DNS state is
     // only mutated from its owning task (avoids cross-task races with bridgeTask).
     s_fallback_requested = true;
+}
+
+namespace {
+constexpr const char *kFeatNvsNs = "nrl_feat";
+constexpr const char *kFeatNvsKey = "mask";
+constexpr uint32_t kAllFeatBits =
+    PORTAL_FEAT_FMO | PORTAL_FEAT_APRS | PORTAL_FEAT_SIGNALING |
+    PORTAL_FEAT_MEDIA | PORTAL_FEAT_SERIAL;
+bool s_feat_loaded = false;
+uint32_t s_feat_mask = 0u;
+
+static void ensureFeaturesLoaded(void)
+{
+    if (s_feat_loaded) return;
+    s_feat_loaded = true;
+    uint32_t stored = 0u;
+    nvs_handle_t nvs = 0;
+    if (nvs_open(kFeatNvsNs, NVS_READONLY, &nvs) == ESP_OK) {
+        const esp_err_t err = nvs_get_u32(nvs, kFeatNvsKey, &stored);
+        nvs_close(nvs);
+        if (err == ESP_OK) {
+            s_feat_mask = stored & kAllFeatBits;
+            return;
+        }
+    }
+    // First boot with global feature switches: default everything OFF, except
+    // preserve active FMO/APRS links for users upgrading via OTA.
+    uint32_t init_mask = 0u;
+    FmoConfig fmo = {};
+    FMO_GetConfig(&fmo);
+    if (fmo.enabled) init_mask |= PORTAL_FEAT_FMO;
+    AprsConfig aprs = {};
+    APRS_SERVICE_GetConfig(&aprs);
+    if (aprs.enabled) init_mask |= PORTAL_FEAT_APRS;
+    s_feat_mask = init_mask;
+}
+} // namespace
+
+uint32_t WifiConfigPortal_GetFeaturesMask(void)
+{
+    ensureFeaturesLoaded();
+    return s_feat_mask;
+}
+
+bool WifiConfigPortal_IsFeatureEnabled(uint32_t bit)
+{
+    ensureFeaturesLoaded();
+    return (s_feat_mask & bit) != 0u;
+}
+
+bool WifiConfigPortal_SetFeatureEnabled(uint32_t bit, bool enabled)
+{
+    ensureFeaturesLoaded();
+    bit &= kAllFeatBits;
+    if (bit == 0u) return false;
+    const uint32_t next = enabled ? (s_feat_mask | bit) : (s_feat_mask & ~bit);
+    nvs_handle_t nvs = 0;
+    if (nvs_open(kFeatNvsNs, NVS_READWRITE, &nvs) != ESP_OK) {
+        return false;
+    }
+    const bool ok = (nvs_set_u32(nvs, kFeatNvsKey, next) == ESP_OK) &&
+                    (nvs_commit(nvs) == ESP_OK);
+    nvs_close(nvs);
+    if (!ok) return false;
+    s_feat_mask = next;
+    ESP_LOGI(TAG, "feature mask updated: 0x%02lx", static_cast<unsigned long>(s_feat_mask));
+
+    // When a module is switched globally OFF, also stop its active runtime link.
+    if (!enabled && (bit & PORTAL_FEAT_FMO) != 0u) {
+        FmoConfig fmo = {};
+        FMO_GetConfig(&fmo);
+        if (fmo.enabled || fmo.transmit) {
+            fmo.enabled = false;
+            fmo.transmit = false;
+            (void)FMO_SetConfig(&fmo, true);
+        }
+    }
+    if (!enabled && (bit & PORTAL_FEAT_APRS) != 0u) {
+        (void)APRS_SERVICE_SetEnabled(false);
+    }
+    return true;
 }

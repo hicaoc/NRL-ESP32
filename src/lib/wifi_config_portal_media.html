@@ -48,7 +48,7 @@
       </div>
       <div class="actions"><button class="btn-small" type="button" onclick="addRadioFav(this)" data-i18n="radioFavAdd">Add favorite</button></div>
     </form>
-    <script>window.RADIO_FAVS={{RADIO_FAVS_JSON}};window.RADIO_FAV_CUR={{RADIO_FAV_CUR}};</script>
+    <script type="application/json" id="radio-favs-data">{"favs":{{RADIO_FAVS_JSON}},"cur":{{RADIO_FAV_CUR}}}</script>
   </div>
 </section>
 <section class="panel">

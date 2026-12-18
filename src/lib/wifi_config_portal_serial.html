@@ -46,61 +46,6 @@
     <div><label data-i18n="gpsUpdated">NMEA updated</label><div class="mono" id="gps-live-updated">-</div></div>
     <div><label data-i18n="gpsGsvUpdated">GSV updated</label><div class="mono" id="gps-live-gsv-updated">-</div></div>
     <div class="span-2"><label data-i18n="gpsSatelliteSignals">Satellite signals (constellation/PRN, elevation, azimuth, SNR)</label><div class="mono" id="gps-live-signals" style="white-space:pre-wrap;line-height:1.7">-</div></div>
-    <script>
-    (function(){
-      function fmt(v, suffix, digits) {
-        if (v === null || v === undefined || !Number.isFinite(Number(v))) return '-';
-        v = Number(v);
-        return v.toFixed(digits === undefined ? 0 : digits) + (suffix || '');
-      }
-      function text(id, value) {
-        var el = document.getElementById(id);
-        if (el) el.textContent = value;
-      }
-      function tr(key, fallback) {
-        return typeof t === 'function' ? t(key) : fallback;
-      }
-      function renderGps(gps) {
-        var panel = document.getElementById('gps-live-panel');
-        if (!panel) return;
-        var connected = !!(gps && gps.connected);
-        panel.hidden = !connected;
-        if (!connected) return;
-        var fixed = !!gps.fix;
-        text('gps-live-state', 'NMEA: OK');
-        text('gps-live-fix', fixed ? tr('gpsFixed', 'Fixed') : tr('gpsAcquiring', 'Acquiring'));
-        text('gps-live-satellites', gps.satellites === undefined ? '-' : String(gps.satellites));
-        text('gps-live-visible', gps.visible_satellites === undefined ? '-' : String(gps.visible_satellites));
-        text('gps-live-latitude', fixed ? fmt(gps.lat, '', 6) : '-');
-        text('gps-live-longitude', fixed ? fmt(gps.lon, '', 6) : '-');
-        text('gps-live-speed', fixed ? fmt(gps.speed, ' km/h', 1) : '-');
-        text('gps-live-course', fixed ? fmt(gps.course, '\u00b0', 0) : '-');
-        text('gps-live-altitude', fixed ? fmt(gps.alt, ' m', 1) : '-');
-        var quality = gps.quality === undefined ? '-' : 'Q=' + gps.quality;
-        if (gps.hdop !== undefined) quality += ' / HDOP=' + fmt(gps.hdop, '', 1);
-        text('gps-live-accuracy', quality);
-        text('gps-live-updated', fmt(Number(gps.age_ms) / 1000, ' s', 1));
-        text('gps-live-gsv-updated', gps.gsv_age_ms === undefined ? '-' :
-             fmt(Number(gps.gsv_age_ms) / 1000, ' s', 1));
-        var signals = Array.isArray(gps.satellite_signals) ? gps.satellite_signals.slice() : [];
-        signals.sort(function(a, b) { return Number(b.snr) - Number(a.snr); });
-        text('gps-live-signals', signals.length ? signals.map(function(s) {
-          var id = String(s.talker || '--') + String(s.prn).padStart(2, '0');
-          var elevation = Number(s.elevation) >= 0 ? s.elevation + '\u00b0' : '--';
-          var azimuth = Number(s.azimuth) >= 0 ? s.azimuth + '\u00b0' : '--';
-          var snr = Number(s.snr) >= 0 ? s.snr + ' dB-Hz' : '--';
-          return id + '  EL ' + elevation + '  AZ ' + azimuth + '  SNR ' + snr;
-        }).join('\n') : tr('gpsNoSatelliteSignals', 'No GSV satellite signal data'));
-      }
-      function refresh() {
-        fetch('/aprs/stations').then(function(r){ return r.json(); }).then(function(data){
-          if (data) renderGps(data.gps_info);
-        }).catch(function(){});
-      }
-      refresh();
-      setInterval(refresh, 1000);
-    })();
-    </script>
   </div>
 </section>
 <!-- @endtemplate -->

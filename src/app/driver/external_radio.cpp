@@ -313,6 +313,26 @@ static void sanitizeString(char *text)
     }
 }
 
+// Wi-Fi SSIDs and passphrases can legitimately contain UTF-8 bytes (e.g.
+// Chinese AP names or iOS smart apostrophes) and spaces. Only strip ASCII
+// control characters instead of clobbering non-ASCII bytes into '_'.
+static void sanitizeWifiString(char *text)
+{
+    if (text == nullptr) {
+        return;
+    }
+
+    size_t out = 0U;
+    for (size_t i = 0; text[i] != '\0'; ++i) {
+        const unsigned char value = static_cast<unsigned char>(text[i]);
+        if (value < 32U || value == 127U) {
+            continue;
+        }
+        text[out++] = text[i];
+    }
+    text[out] = '\0';
+}
+
 static void sanitizeCallsign(char *callsign)
 {
     if (callsign == nullptr) {
@@ -738,11 +758,11 @@ static void applyNetworkDefaults(void)
 static void normalizeConfig(void)
 {
     s_config.channel = clampChannel(s_config.channel);
-    sanitizeString(s_config.wifi_ssid);
-    sanitizeString(s_config.wifi_password);
+    sanitizeWifiString(s_config.wifi_ssid);
+    sanitizeWifiString(s_config.wifi_password);
     for (size_t i = 0; i < EXTERNAL_RADIO_MAX_WIFI_PROFILES; ++i) {
-        sanitizeString(s_config.wifi_profiles[i].ssid);
-        sanitizeString(s_config.wifi_profiles[i].password);
+        sanitizeWifiString(s_config.wifi_profiles[i].ssid);
+        sanitizeWifiString(s_config.wifi_profiles[i].password);
     }
     // Keep entry 0 as the legacy primary credentials, then compact and
     // de-duplicate the remaining profiles while preserving priority order.
@@ -1389,8 +1409,13 @@ const ExternalRadioConfig *EXTERNAL_RADIO_GetConfig(void)
 bool EXTERNAL_RADIO_SetWifiSsid(const char *value, const bool persist)
 {
     EXTERNAL_RADIO_Init();
+    if (value == nullptr) {
+        return false;
+    }
     char clean[sizeof(s_config.wifi_ssid)] = {};
-    if (!updateStringField(clean, sizeof(clean), value, false) || clean[0] == '\0') {
+    copyBounded(clean, sizeof(clean), value);
+    sanitizeWifiString(clean);
+    if (clean[0] == '\0') {
         return false;
     }
     portENTER_CRITICAL(&s_wifi_profile_lock);
@@ -1406,10 +1431,12 @@ bool EXTERNAL_RADIO_SetWifiSsid(const char *value, const bool persist)
 bool EXTERNAL_RADIO_SetWifiPassword(const char *value, const bool persist)
 {
     EXTERNAL_RADIO_Init();
-    char clean[sizeof(s_config.wifi_password)] = {};
-    if (!updateStringField(clean, sizeof(clean), value, false)) {
+    if (value == nullptr) {
         return false;
     }
+    char clean[sizeof(s_config.wifi_password)] = {};
+    copyBounded(clean, sizeof(clean), value);
+    sanitizeWifiString(clean);
     portENTER_CRITICAL(&s_wifi_profile_lock);
     copyBounded(s_config.wifi_password, sizeof(s_config.wifi_password), clean);
     copyBounded(s_config.wifi_profiles[0].password,
@@ -1460,34 +1487,33 @@ bool EXTERNAL_RADIO_AddWifiProfile(const char *ssid, const char *password, const
     char clean_password[65] = {};
     copyBounded(clean_ssid, sizeof(clean_ssid), ssid);
     copyBounded(clean_password, sizeof(clean_password), password);
-    sanitizeString(clean_ssid);
-    sanitizeString(clean_password);
+    sanitizeWifiString(clean_ssid);
+    sanitizeWifiString(clean_password);
     if (clean_ssid[0] == '\0') return false;
 
     portENTER_CRITICAL(&s_wifi_profile_lock);
-    size_t index = EXTERNAL_RADIO_MAX_WIFI_PROFILES;
+    // Always promote the newly configured or updated Wi-Fi to slot 0 (highest
+    // priority). If all slots are already occupied by other SSIDs, evict the
+    // lowest-priority entry instead of rejecting the new environment's Wi-Fi.
+    size_t existing = EXTERNAL_RADIO_MAX_WIFI_PROFILES;
     for (size_t i = 0; i < EXTERNAL_RADIO_MAX_WIFI_PROFILES; ++i) {
         if (strcmp(s_config.wifi_profiles[i].ssid, clean_ssid) == 0) {
-            index = i;
+            existing = i;
             break;
         }
-        if (index == EXTERNAL_RADIO_MAX_WIFI_PROFILES &&
-            s_config.wifi_profiles[i].ssid[0] == '\0') {
-            index = i;
-        }
     }
-    if (index >= EXTERNAL_RADIO_MAX_WIFI_PROFILES) {
-        portEXIT_CRITICAL(&s_wifi_profile_lock);
-        return false;
+    const size_t shift_end = (existing < EXTERNAL_RADIO_MAX_WIFI_PROFILES)
+                                 ? existing
+                                 : (EXTERNAL_RADIO_MAX_WIFI_PROFILES - 1U);
+    for (size_t i = shift_end; i > 0U; --i) {
+        s_config.wifi_profiles[i] = s_config.wifi_profiles[i - 1U];
     }
-    copyBounded(s_config.wifi_profiles[index].ssid,
-                sizeof(s_config.wifi_profiles[index].ssid), clean_ssid);
-    copyBounded(s_config.wifi_profiles[index].password,
-                sizeof(s_config.wifi_profiles[index].password), clean_password);
-    if (index == 0U) {
-        copyBounded(s_config.wifi_ssid, sizeof(s_config.wifi_ssid), clean_ssid);
-        copyBounded(s_config.wifi_password, sizeof(s_config.wifi_password), clean_password);
-    }
+    copyBounded(s_config.wifi_profiles[0].ssid,
+                sizeof(s_config.wifi_profiles[0].ssid), clean_ssid);
+    copyBounded(s_config.wifi_profiles[0].password,
+                sizeof(s_config.wifi_profiles[0].password), clean_password);
+    copyBounded(s_config.wifi_ssid, sizeof(s_config.wifi_ssid), clean_ssid);
+    copyBounded(s_config.wifi_password, sizeof(s_config.wifi_password), clean_password);
     portEXIT_CRITICAL(&s_wifi_profile_lock);
     return !persist || savePersistedConfig();
 }

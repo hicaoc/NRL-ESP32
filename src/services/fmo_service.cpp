@@ -7,6 +7,7 @@
 #include "lib/nrl_bt_hfp.h"
 #include "lib/nrl_net_compat.h"
 #include "lib/nrl_psram.h"
+#include "lib/wifi_config_portal.h"
 #include "media/opus_voice.h"
 #include "media/media_metadata.h"
 #include "services/fmo_adpcm.h"
@@ -1293,14 +1294,14 @@ static void discoveryTask(void *)
     char line[800];
     size_t used = 0u;
     for (;;) {
-        persistServerCacheIfDue();
-        if (!nrlNetworkConnected()) {
+        if (!WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO) || !nrlNetworkConnected()) {
             if (fd >= 0) close(fd);
             fd = -1;
             used = 0u;
             vTaskDelay(pdMS_TO_TICKS(1000));
             continue;
         }
+        persistServerCacheIfDue();
         const int64_t now = esp_timer_get_time();
         if (fd < 0) {
             if (now < retry_at) {

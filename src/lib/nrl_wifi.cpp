@@ -641,14 +641,25 @@ WifiConnResult wifiEnsureConnected(const char *ssid, const char *pass, uint32_t 
 
     // Build STA config. Accept WPA-PSK and above when a password is set so
     // WPA/WPA2 mixed routers remain reachable without permitting open downgrade.
+    // Use memcpy up to the full 32/64-byte capacities (ESP-IDF does not require
+    // a trailing NUL when all 32 SSID bytes are used, e.g. UTF-8 SSIDs).
     wifi_config_t cfg = {};
-    strncpy(reinterpret_cast<char *>(cfg.sta.ssid), ssid, sizeof(cfg.sta.ssid) - 1);
+    const size_t ssid_copy = strnlen(ssid, sizeof(cfg.sta.ssid));
+    memcpy(cfg.sta.ssid, ssid, ssid_copy);
     if (pass_len > 0u)
     {
-        strncpy(reinterpret_cast<char *>(cfg.sta.password), pass_str, sizeof(cfg.sta.password) - 1);
+        const size_t pass_copy = (pass_len < sizeof(cfg.sta.password))
+                                     ? pass_len
+                                     : sizeof(cfg.sta.password);
+        memcpy(cfg.sta.password, pass_str, pass_copy);
     }
     cfg.sta.threshold.authmode = (pass_len > 0u) ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
     cfg.sta.pmf_cfg.capable = true;
+    // Scan all channels and pick the strongest BSSID so multi-AP / mesh
+    // networks (e.g. weak node on ch1 + strong node on ch3) do not latch onto
+    // a barely-audible AP on channel 1 and drop DHCP packets.
+    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 
     const esp_err_t cfg_err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
     if (cfg_err != ESP_OK)
@@ -668,6 +679,8 @@ WifiConnResult wifiEnsureConnected(const char *ssid, const char *pass, uint32_t 
     const uint32_t t0 = nowMs();
     uint32_t last_log = 0u;
     uint32_t last_reconnect = 0u;
+    uint32_t assoc_at_ms = 0u;
+    bool dhcp_rekicked = false;
     while (!s_sta_has_ip && (nowMs() - t0) < timeout_ms)
     {
         if (s_connect_abort_gen != my_abort_gen)
@@ -678,7 +691,18 @@ WifiConnResult wifiEnsureConnected(const char *ssid, const char *pass, uint32_t 
             return WIFI_CONN_FAILED;
         }
 
-        const uint32_t elapsed = nowMs() - t0;
+        const uint32_t now = nowMs();
+        const uint32_t elapsed = now - t0;
+        if (s_sta_associated)
+        {
+            if (assoc_at_ms == 0u) assoc_at_ms = now;
+        }
+        else
+        {
+            assoc_at_ms = 0u;
+            dhcp_rekicked = false;
+        }
+
         if (elapsed - last_log >= 2000u)
         {
             ESP_LOGI(TAG, "+%lums assoc=%d has_ip=%d last_reason=%u",
@@ -702,11 +726,25 @@ WifiConnResult wifiEnsureConnected(const char *ssid, const char *pass, uint32_t 
             break;
         }
 
-        // If we haven't even associated after 5s, kick connect again. Don't
-        // retry if we're past L2 association — that means DHCP is in progress.
-        if (!s_sta_associated && elapsed >= 5000u && (elapsed - last_reconnect) >= 5000u)
+        // If associated at L2 for >= 6s without an IP (e.g. initial
+        // DHCPDISCOVER lost during APSTA channel switch), re-kick DHCP once.
+        if (!use_static && s_sta_associated && !s_sta_has_ip &&
+            !dhcp_rekicked && assoc_at_ms != 0u && (now - assoc_at_ms) >= 6000u)
         {
-            ESP_LOGI(TAG, "still not associating, retrying connect");
+            dhcp_rekicked = true;
+            ESP_LOGI(TAG, "associated without IP for 6s, restarting DHCP client");
+            (void)esp_netif_dhcpc_stop(s_sta_netif);
+            (void)esp_netif_dhcpc_start(s_sta_netif);
+        }
+
+        // Only retry esp_wifi_connect() after the driver actually reports a
+        // disconnect. Under BLE + APSTA coex, WIFI_ALL_CHANNEL_SCAN can take
+        // 5-7s; never abort an in-progress scan while disconnects == 0!
+        if (!s_sta_associated && disconnects > 0u &&
+            elapsed >= 3000u && (elapsed - last_reconnect) >= 5000u)
+        {
+            ESP_LOGI(TAG, "retrying connect after disconnect (reason=%u)",
+                     static_cast<unsigned>(s_last_disconnect_reason));
             (void)esp_wifi_disconnect();
             vTaskDelay(pdMS_TO_TICKS(50));
             const esp_err_t retry_err = esp_wifi_connect();

@@ -37,7 +37,8 @@ const translations = {
         scanIdle: 'Click Scan to find nearby WiFi networks.',
         wifiSsid: 'WiFi SSID',
         wifiPassword: 'WiFi Password',
-        wifiAddOrUpdate: 'Add / Update',
+        wifiAddOrUpdate: 'Save & Connect',
+        saveIpConfig: 'Save IP Settings',
         wifiSavedNetworks: 'Saved WiFi Networks',
         wifiSavedHint: 'Up to 5 networks; the displayed order is the connection priority.',
         wifiDelete: 'Delete',
@@ -388,7 +389,8 @@ const translations = {
         scanIdle: '点击扫描查找附近 WiFi。',
         wifiSsid: 'WiFi名称',
         wifiPassword: 'WiFi密码',
-        wifiAddOrUpdate: '新增 / 更新',
+        wifiAddOrUpdate: '保存并连接',
+        saveIpConfig: '保存 IP 设置',
         wifiSavedNetworks: '已保存的 WiFi 热点',
         wifiSavedHint: '最多保存 5 个热点，显示顺序就是连接优先级。',
         wifiDelete: '删除',
@@ -707,8 +709,182 @@ const translations = {
         aiEnabledText: '启用助手连接'
       }
 };
-Object.assign(translations.en, {sensorStatus: 'Sensors', radioConfig: 'RF Module'});
-Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频模块'});
+Object.assign(translations.en, {
+  sensorStatus: 'Sensors',
+  radioConfig: 'RF Module',
+  homeTitle: 'Overview',
+  homeIntro: 'Live device telemetry and quick configuration.',
+  navDashboard: 'Overview',
+  navWifi: 'Wi-Fi',
+  navNrl: 'NRL',
+  navAudio: 'Audio',
+  navMore: 'More',
+  navGroupConn: 'Connectivity',
+  navGroupRadio: 'Radio & Audio',
+  navGroupSys: 'Peripherals & System',
+  themeToggle: 'Theme',
+  configApShort: 'AP',
+  stationIpShort: 'STA',
+  dashUptime: 'Uptime',
+  dashReboot: 'Reboot',
+  dashRebootConfirm: 'Reboot the device now?',
+  dashRebooting: 'Rebooting device, waiting to reconnect...',
+  dashRebooted: 'Device is back online.',
+  dashNetTitle: 'Network',
+  dashNrlTitle: 'NRL Link',
+  dashFmoTitle: 'FMO-V4 Link',
+  dashSysTitle: 'System',
+  dashManageWifi: 'Manage Wi-Fi ›',
+  dashManageNrl: 'Configure NRL ›',
+  dashManageFmo: 'Open FMO ›',
+  dashManageAudio: 'Audio Settings ›',
+  dashQuickNav: 'Quick Access',
+  statusConnected: 'Connected',
+  statusDisconnected: 'Offline',
+  statusDisabled: 'Disabled',
+  statusLinked: 'Linked',
+  statusIdle: 'Idle',
+  dashApOnly: 'AP mode only',
+  dashHeapLabel: 'RAM',
+  dashPsramLabel: 'PSRAM',
+  wifiManualInput: 'Manual',
+  wifiSelectMode: 'List',
+  wifiManualPlaceholder: 'Enter SSID manually',
+  wifiConnectingToast: 'Saved. Connecting to Wi-Fi...',
+  setupTitle: 'Wi-Fi Quick Setup',
+  setupStep1: '1. Choose a Wi-Fi Network',
+  setupStep2: '2. Enter Password & Connect',
+  setupScanBtn: 'Rescan',
+  setupTapHint: 'Tap a nearby Wi-Fi network below, or enter the SSID directly.',
+  setupNoScan: 'No networks listed yet. Tap Rescan or enter SSID below.',
+  setupPassPlaceholder: 'Leave blank for open Wi-Fi',
+  setupConnectBtn: 'Save & Connect Wi-Fi',
+  setupConnectingMsg: 'Connecting to {ssid}...',
+  setupConnectingSub: 'Scanning strongest signal & requesting IP (up to 15s)...',
+  setupSuccessMsg: 'Wi-Fi Connected!',
+  setupTimeoutMsg: 'Still connecting...',
+  setupTimeoutSub: 'Please verify the password or signal strength; the device will keep retrying in the background.',
+  setupNextTitle: '3. Next Step After Wi-Fi',
+  setupNextDesc: 'After Wi-Fi connects, please open NRL Config to select an NRL server and set your Callsign and SSID.',
+  setupCurNrl: 'Current:',
+  setupGoNrl: 'Configure NRL Server & Callsign →',
+  setupEnterPortal: 'Open Management Console',
+  setupSkipToConsole: 'Open full management console →',
+  dashSetupTitle: 'Not connected to Wi-Fi',
+  dashSetupDesc: 'Connect this device to your router to enable NRL / FMO / OTA.',
+  dashSetupBtn: 'Quick Wi-Fi Setup',
+  featModulesTitle: 'Feature Modules',
+  featModulesHint: 'Optional modules are off by default; enable only what you use.',
+  featFmoDesc: 'FMO-V4 voice link, server discovery and certificates',
+  featAprsDesc: 'APRS-IS beacons, AFSK and iGate forwarding',
+  featSigDesc: 'CW / MDC1200 / DTMF / CTCSS decode & transmit',
+  featMediaDesc: 'ESP-NOW intercom, net radio, nanny beacon, SMB & AI',
+  featSerialDesc: 'UART passthrough and external GPS NMEA',
+  featEnabledToast: 'Module enabled',
+  featDisabledToast: 'Module disabled',
+});
+Object.assign(translations.zh, {
+  sensorStatus: '传感器',
+  radioConfig: '射频模块',
+  homeTitle: '状态概览',
+  homeIntro: '设备实时运行状态与快捷配置入口。',
+  navDashboard: '概览',
+  navWifi: 'Wi-Fi',
+  navNrl: 'NRL',
+  navAudio: '音频',
+  navMore: '更多',
+  navGroupConn: '网络连接',
+  navGroupRadio: '电台与音频',
+  navGroupSys: '外设与系统',
+  themeToggle: '切换主题',
+  configApShort: '热点',
+  stationIpShort: '联网',
+  dashUptime: '已运行',
+  dashReboot: '重启设备',
+  dashRebootConfirm: '确定立即重启设备吗？',
+  dashRebooting: '设备正在重启，等待重新上线...',
+  dashRebooted: '设备已重新上线。',
+  dashNetTitle: '网络连接',
+  dashNrlTitle: 'NRL 通联',
+  dashFmoTitle: 'FMO-V4 通联',
+  dashSysTitle: '系统状态',
+  dashManageWifi: '管理 Wi-Fi ›',
+  dashManageNrl: '配置 NRL ›',
+  dashManageFmo: '进入 FMO ›',
+  dashManageAudio: '音频设置 ›',
+  dashQuickNav: '快捷导航',
+  statusConnected: '已连接',
+  statusDisconnected: '未连接',
+  statusDisabled: '已关闭',
+  statusLinked: '在线',
+  statusIdle: '空闲',
+  dashApOnly: '仅热点模式',
+  dashHeapLabel: '内存',
+  dashPsramLabel: 'PSRAM',
+  wifiManualInput: '手动输入',
+  wifiSelectMode: '列表选择',
+  wifiManualPlaceholder: '输入 Wi-Fi 名称 (SSID)',
+  wifiConnectingToast: '已保存，正在尝试连接 Wi-Fi...',
+  setupTitle: 'Wi-Fi 快速配网',
+  setupStep1: '1. 选择要连接的 Wi-Fi',
+  setupStep2: '2. 输入密码并连接',
+  setupScanBtn: '刷新扫描',
+  setupTapHint: '点击下方列表中的 Wi-Fi，或直接在下方输入名称（支持隐藏热点）。',
+  setupNoScan: '暂无附近热点，请点击“刷新扫描”或直接手动输入名称。',
+  setupPassPlaceholder: '开放热点可留空',
+  setupConnectBtn: '保存并连接 Wi-Fi',
+  setupConnectingMsg: '正在连接 {ssid}...',
+  setupConnectingSub: '正在自动优选最强信号并获取 IP（约 3~15 秒）...',
+  setupSuccessMsg: 'Wi-Fi 连接成功！',
+  setupTimeoutMsg: '仍在尝试连接中...',
+  setupTimeoutSub: '请检查密码是否正确或信号是否过弱；设备后台将继续重试。',
+  setupNextTitle: '3. 配网后请继续设置 NRL',
+  setupNextDesc: 'Wi-Fi 连上后，请前往「NRL 配置」选择 NRL 服务器，并设置您的呼号（Callsign）与 SSID，即可开始通联。',
+  setupCurNrl: '当前设置：',
+  setupGoNrl: '前往设置 NRL 服务器与呼号 →',
+  setupEnterPortal: '进入设备管理首页',
+  setupSkipToConsole: '跳过配网，进入完整管理后台 →',
+  dashSetupTitle: '当前尚未连接 Wi-Fi',
+  dashSetupDesc: '连接路由器后即可使用 NRL、FMO 与远程 OTA 升级。',
+  dashSetupBtn: '立即快速配网',
+  featModulesTitle: '功能模块开关',
+  featModulesHint: '扩展功能默认全局关闭，按需开启以节省系统资源并保持界面简洁。',
+  featFmoDesc: 'FMO-V4 联网通联、服务器自动发现与身份证书',
+  featAprsDesc: 'APRS-IS 位置信标、AFSK 调制解调与网关转发',
+  featSigDesc: 'CW / MDC1200 / DTMF / 亚音编解码',
+  featMediaDesc: 'ESP-NOW 对讲、网络电台、定时播报、SMB 与小智 AI',
+  featSerialDesc: 'UART 透传与外接 GPS NMEA',
+  featEnabledToast: '功能模块已开启',
+  featDisabledToast: '功能模块已关闭',
+});
+
+    function showToast(message, type) {
+      const host = document.getElementById('toast-host');
+      if (!host || !message) return;
+      const el = document.createElement('div');
+      el.className = 'toast' + (type ? ' ' + type : '');
+      el.textContent = String(message);
+      host.appendChild(el);
+      while (host.children.length > 4) host.firstChild.remove();
+      setTimeout(() => {
+        el.classList.add('fade');
+        setTimeout(() => el.remove(), 220);
+      }, type === 'err' ? 4200 : 2400);
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.dataset.theme === 'dark';
+      const next = isDark ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem('nrl_theme', next); } catch (_) {}
+    }
+
+    function openSidebar(open) {
+      const sb = document.getElementById('app-sidebar');
+      const bd = document.getElementById('drawer-backdrop');
+      if (sb) sb.classList.toggle('open', !!open);
+      if (bd) bd.classList.toggle('open', !!open);
+    }
 
     function currentLang() {
       const saved = localStorage.getItem('nrl_lang');
@@ -739,6 +915,15 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
           el.title = translations[lang][key];
         }
       });
+      document.querySelectorAll('[data-i18n-ph]').forEach((el) => {
+        const key = el.getAttribute('data-i18n-ph');
+        if (translations[lang] && translations[lang][key]) {
+          el.placeholder = translations[lang][key];
+        }
+      });
+      const h1 = document.querySelector('#app-content h1');
+      if (h1 && h1.textContent) document.title = 'NRL-ESP32 · ' + h1.textContent;
+      if (lastStatusSnapshot) renderStatusSnapshot(lastStatusSnapshot);
     }
 
     function syncDhcpFields() {
@@ -1121,19 +1306,25 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       const button = form.querySelector('button[type="submit"]');
       if (button) button.disabled = true;
       postAndApply(form).then((reply) => {
-        flashButtonFeedback(button, reply && reply.ok);
-        // Server-side validation failures (e.g. an illegal callsign) carry a
-        // bilingual reason -- show it instead of only flashing "Save failed".
-        if (reply && !reply.ok && reply.error) alert(reply.error);
-        if (reply && reply.ok && form.dataset.reloadOnSave === '1') {
-          setTimeout(() => window.location.reload(), 300);
+        const ok = !!(reply && reply.ok);
+        flashButtonFeedback(button, ok);
+        if (ok) {
+          const isWifi = form.id === 'wifi-connect-form';
+          showToast(isWifi ? t('wifiConnectingToast') : t('saved'), 'ok');
+          if (form.dataset.reloadOnSave === '1') {
+            setTimeout(() => navigateTo(window.location.pathname, false), 320);
+          }
+        } else {
+          showToast((reply && reply.error) ? reply.error : t('saveFailed'), 'err');
         }
       });
     }
 
     function submitEqSlider(slider) {
       syncEqValue(slider);
-      postAndApply(slider.form);
+      postAndApply(slider.form).then((reply) => {
+        if (reply && !reply.ok) showToast(reply.error || t('saveFailed'), 'err');
+      });
     }
 
     window.applyAdcEqPreset = function (button) {
@@ -1146,7 +1337,11 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
         });
       });
       button.disabled = true;
-      postAndApply(form).then((reply) => flashButtonFeedback(button, reply && reply.ok));
+      postAndApply(form).then((reply) => {
+        const ok = !!(reply && reply.ok);
+        flashButtonFeedback(button, ok);
+        showToast(ok ? t('saved') : t('saveFailed'), ok ? 'ok' : 'err');
+      });
     };
 
     const kEs8311LvlDb = [
@@ -1207,11 +1402,16 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
 
     function submitAutoSlider(slider) {
       syncAutoSliderValue(slider);
-      postAndApply(slider.form);
+      postAndApply(slider.form).then((reply) => {
+        if (reply && !reply.ok) showToast(reply.error || t('saveFailed'), 'err');
+      });
     }
 
     function submitSwitch(input) {
-      postAndApply(input.form);
+      postAndApply(input.form).then((reply) => {
+        const ok = !!(reply && reply.ok);
+        showToast(ok ? t('saved') : ((reply && reply.error) || t('saveFailed')), ok ? 'ok' : 'err');
+      });
     }
 
     // Post a form plus one extra action flag (e.g. radio_play=1). Needed
@@ -1229,11 +1429,38 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       postAndApply(form).then((reply) => {
         flag.remove();
         button.disabled = false;
-        flashButtonFeedback(button, reply && reply.ok, okKey, failKey);
-        if (reply && reply.ok && form.dataset.reloadOnSave === '1') {
-          setTimeout(() => window.location.reload(), 300);
+        const ok = !!(reply && reply.ok);
+        flashButtonFeedback(button, ok, okKey, failKey);
+        showToast(ok ? t(okKey || 'saved') : ((reply && reply.error) || t(failKey || 'saveFailed')), ok ? 'ok' : 'err');
+        if (ok && form.dataset.reloadOnSave === '1') {
+          setTimeout(() => navigateTo(window.location.pathname, false), 320);
         }
       });
+    }
+
+    function toggleWifiManualInput() {
+      const select = document.getElementById('wifi-ssid-select');
+      const manual = document.getElementById('wifi-ssid-manual');
+      const btn = document.getElementById('wifi-manual-toggle');
+      if (!select || !manual || !btn) return;
+      const enteringManual = manual.hidden;
+      if (enteringManual) {
+        if (!manual.value && select.value) manual.value = select.value;
+        select.hidden = true;
+        select.removeAttribute('name');
+        manual.hidden = false;
+        manual.setAttribute('name', 'wifi_ssid');
+        btn.setAttribute('data-i18n', 'wifiSelectMode');
+        btn.textContent = t('wifiSelectMode');
+        manual.focus();
+      } else {
+        manual.hidden = true;
+        manual.removeAttribute('name');
+        select.hidden = false;
+        select.setAttribute('name', 'wifi_ssid');
+        btn.setAttribute('data-i18n', 'wifiManualInput');
+        btn.textContent = t('wifiManualInput');
+      }
     }
 
     async function scanWifi() {
@@ -1366,6 +1593,7 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
     }
 
     let nrlSuggestActive = -1;
+    let nrlSuggestFiltering = false;
 
     function nrlServerSuggestRows() {
       const suggest = document.getElementById('nrl-server-suggest');
@@ -1387,32 +1615,41 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       });
     }
 
-    function renderNrlServerSuggest() {
+    function renderNrlServerSuggest(applyFilter) {
       const suggest = document.getElementById('nrl-server-suggest');
       const host = document.getElementById('nrl-server-host');
       if (!suggest || !host) return;
-      const typed = String(host.value || '').trim().toLowerCase();
+      const useFilter = (applyFilter !== undefined) ? !!applyFilter : nrlSuggestFiltering;
+      const curVal = String(host.value || '').trim();
+      const typed = useFilter ? curVal.toLowerCase() : '';
       const list = document.getElementById('nrl-server-options');
       const options = list ? Array.prototype.filter.call(list.options, (opt) =>
         !typed || opt.value.toLowerCase().includes(typed) ||
         String(opt.label || '').toLowerCase().includes(typed)) : [];
       suggest.innerHTML = '';
+      let currentRow = null;
       options.forEach((opt) => {
+        const isCurrent = (opt.value === curVal);
         const row = document.createElement('div');
-        row.className = 'nrl-server-row';
+        row.className = 'nrl-server-row' + (isCurrent ? ' current' : '');
         row.setAttribute('role', 'option');
         row.dataset.value = opt.value;
         row.dataset.port = opt.dataset.port || '';
-        row.textContent = opt.label || opt.value;
+        row.textContent = (isCurrent ? '\u2713 ' : '') + (opt.label || opt.value);
         suggest.appendChild(row);
+        if (isCurrent) currentRow = row;
       });
       nrlSuggestActive = -1;
+      if (!useFilter && currentRow && currentRow.scrollIntoView) {
+        setTimeout(() => currentRow.scrollIntoView({block: 'nearest'}), 0);
+      }
     }
 
-    function openNrlServerSuggest() {
+    function openNrlServerSuggest(applyFilter) {
       const suggest = document.getElementById('nrl-server-suggest');
       if (!suggest) return;
-      renderNrlServerSuggest();
+      nrlSuggestFiltering = !!applyFilter;
+      renderNrlServerSuggest(nrlSuggestFiltering);
       suggest.hidden = false;
     }
 
@@ -1421,6 +1658,7 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       if (!suggest) return;
       suggest.hidden = true;
       nrlSuggestActive = -1;
+      nrlSuggestFiltering = false;
     }
 
     function pickNrlServerRow(row) {
@@ -1453,18 +1691,30 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
           submitFormFromButton(host.form);
         }
       });
-      host.addEventListener('focus', openNrlServerSuggest);
-      host.addEventListener('input', () => {
-        renderNrlServerSuggest();
-        const suggest = document.getElementById('nrl-server-suggest');
-        if (suggest) suggest.hidden = false;
+      // Clicking or focusing shows ALL servers; typing/modifying filters live.
+      host.addEventListener('focus', () => openNrlServerSuggest(false));
+      host.addEventListener('click', () => {
+        if (!nrlServerSuggestVisible()) openNrlServerSuggest(false);
       });
-      host.addEventListener('blur', () => setTimeout(closeNrlServerSuggest, 120));
+      host.addEventListener('input', () => openNrlServerSuggest(true));
+      host.addEventListener('blur', () => setTimeout(closeNrlServerSuggest, 140));
+      const toggleBtn = document.getElementById('nrl-server-toggle');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        toggleBtn.addEventListener('click', () => {
+          if (nrlServerSuggestVisible() && !nrlSuggestFiltering) {
+            closeNrlServerSuggest();
+          } else {
+            host.focus();
+            openNrlServerSuggest(false);
+          }
+        });
+      }
       host.addEventListener('keydown', (event) => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
           if (!nrlServerSuggestVisible()) {
-            openNrlServerSuggest();
+            openNrlServerSuggest(false);
             return;
           }
           const rows = nrlServerSuggestRows();
@@ -1482,6 +1732,8 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       });
       const suggest = document.getElementById('nrl-server-suggest');
       if (suggest) {
+        // Prevent input blur before click registers (desktop & mobile)
+        suggest.addEventListener('mousedown', (event) => event.preventDefault());
         suggest.addEventListener('click', (event) => {
           const row = event.target.closest ? event.target.closest('.nrl-server-row') : null;
           if (row) pickNrlServerRow(row);
@@ -1497,7 +1749,7 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       if (current) {
         const openPicker = () => {
           host.focus();
-          openNrlServerSuggest();
+          openNrlServerSuggest(false);
         };
         current.addEventListener('click', openPicker);
         current.addEventListener('keydown', (event) => {
@@ -1542,18 +1794,553 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
       }
     }
 
-    function initPortal() {
+    let lastStatusSnapshot = null;
+    let activePollers = [];
+    let pjaxInFlight = null;
+
+    function stopPagePollers() {
+      activePollers.forEach((p) => { if (p.id) clearInterval(p.id); });
+      activePollers = [];
+      if (musicScanPollTimer !== null) {
+        clearTimeout(musicScanPollTimer);
+        musicScanPollTimer = null;
+      }
+    }
+
+    function addPoller(fn, intervalMs) {
+      const run = () => { if (!document.hidden) fn(); };
+      run();
+      const id = setInterval(run, intervalMs);
+      activePollers.push({ id, fn });
+    }
+
+    function formatUptime(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (d > 0) return d + 'd ' + h + 'h ' + m + 'm';
+      if (h > 0) return h + 'h ' + m + 'm';
+      return m + 'm ' + (s % 60) + 's';
+    }
+
+    function formatKb(bytes) {
+      const n = Number(bytes) || 0;
+      if (n >= 1048576) return (n / 1048576).toFixed(2) + ' MB';
+      return Math.round(n / 1024) + ' KB';
+    }
+
+    function setPillState(el, state) {
+      if (!el) return;
+      el.classList.remove('ok', 'warn', 'err');
+      if (state) el.classList.add(state);
+    }
+
+    function renderStatusSnapshot(s) {
+      if (!s) return;
+      lastStatusSnapshot = s;
+      // Topbar live pills
+      const pWifi = document.getElementById('pill-wifi');
+      const pWifiTxt = document.getElementById('pill-wifi-text');
+      if (pWifi && pWifiTxt) {
+        if (s.sta_connected) {
+          setPillState(pWifi, 'ok');
+          pWifiTxt.textContent = s.wifi_rssi ? ('Wi-Fi ' + s.wifi_rssi + 'dBm') : 'Wi-Fi';
+        } else if (!s.wifi_enabled) {
+          setPillState(pWifi, '');
+          pWifiTxt.textContent = 'Wi-Fi OFF';
+        } else {
+          setPillState(pWifi, 'warn');
+          pWifiTxt.textContent = s.ap_active ? 'AP' : 'Wi-Fi';
+        }
+      }
+      const pNrl = document.getElementById('pill-nrl');
+      const pNrlTxt = document.getElementById('pill-nrl-text');
+      if (pNrl && pNrlTxt) {
+        setPillState(pNrl, s.nrl_linked ? 'ok' : '');
+        pNrlTxt.textContent = s.nrl_linked ? ('NRL · ' + (s.voice_codec || 'G.711')) : 'NRL';
+      }
+      const pPtt = document.getElementById('pill-ptt');
+      if (pPtt) pPtt.hidden = !s.ptt_active;
+      const pSql = document.getElementById('pill-sql');
+      if (pSql) pSql.hidden = !s.sql_active;
+      const pBatt = document.getElementById('pill-batt');
+      if (pBatt) {
+        if (s.has_battery && s.battery_mv > 0) {
+          pBatt.hidden = false;
+          pBatt.textContent = (s.battery_mv / 1000).toFixed(2) + 'V';
+        } else {
+          pBatt.hidden = true;
+        }
+      }
+      const hSta = document.getElementById('header-sta-ip');
+      if (hSta) hSta.textContent = s.sta_ip || t('statusDisconnected');
+
+      // Wi-Fi page live banner
+      const wBarPill = document.getElementById('wifi-bar-pill');
+      const wBarState = document.getElementById('wifi-bar-state');
+      const wBarDetail = document.getElementById('wifi-bar-detail');
+      if (wBarPill && wBarState && wBarDetail) {
+        if (s.sta_connected) {
+          setPillState(wBarPill, 'ok');
+          wBarState.textContent = t('statusConnected');
+          wBarDetail.textContent = (s.wifi_ssid || '--') + ' · ' + (s.sta_ip || '--') +
+            (s.wifi_rssi ? ' · ' + s.wifi_rssi + ' dBm' : '');
+        } else if (!s.wifi_enabled) {
+          setPillState(wBarPill, '');
+          wBarState.textContent = t('statusDisabled');
+          wBarDetail.textContent = 'Wi-Fi OFF';
+        } else {
+          setPillState(wBarPill, 'warn');
+          wBarState.textContent = t('statusDisconnected');
+          wBarDetail.textContent = (s.ap_active ? ('AP: ' + (s.ap_ssid || s.ap_ip)) : t('dashApOnly'));
+        }
+      }
+
+      // Setup page live bar & connection tracker
+      const sPill = document.getElementById('setup-status-pill');
+      const sTxt = document.getElementById('setup-status-text');
+      const sDet = document.getElementById('setup-status-detail');
+      if (sPill && sTxt && sDet) {
+        if (s.sta_connected) {
+          setPillState(sPill, 'ok');
+          sTxt.textContent = t('statusConnected');
+          sDet.textContent = (s.wifi_ssid || '--') + ' · ' + (s.sta_ip || '--') +
+            (s.wifi_rssi ? ' · ' + s.wifi_rssi + ' dBm' : '');
+          if (setupConnectingTarget) {
+            setupConnectingTarget = '';
+            const lanUrl = s.sta_ip ? ('http://' + s.sta_ip + '/nrl') : '/nrl';
+            showSetupResult('ok', t('setupSuccessMsg'),
+              (s.wifi_ssid || '') + ' · IP ' + (s.sta_ip || '--') +
+              (s.wifi_rssi ? ' · ' + s.wifi_rssi + ' dBm' : '') +
+              (s.sta_ip ? (' · ' + lanUrl) : ''), true);
+          }
+        } else {
+          setPillState(sPill, 'warn');
+          sTxt.textContent = t('statusDisconnected');
+          sDet.textContent = 'AP ' + (s.ap_ip || '192.168.4.1');
+        }
+      }
+
+      // Sync global feature modules visibility & switches
+      if (s.features) {
+        applyFeaturesVisibility(s.features);
+      }
+
+      // Dashboard cards
+      const dBanner = document.getElementById('dash-setup-banner');
+      if (dBanner) dBanner.hidden = !!s.sta_connected;
+      if (!document.getElementById('dash-root')) return;
+      const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+      setTxt('dash-callsign', (s.callsign || '---') + '-' + String(s.callsign_ssid || 0));
+      setTxt('dash-board-pill', s.board || 'NRL-ESP32');
+      setTxt('dash-uptime', formatUptime(s.uptime_s));
+      const dPtt = document.getElementById('dash-ptt');
+      if (dPtt) dPtt.hidden = !s.ptt_active;
+      const dSql = document.getElementById('dash-sql');
+      if (dSql) dSql.hidden = !s.sql_active;
+
+      setPillState(document.getElementById('dash-wifi-pill'),
+        s.sta_connected ? 'ok' : (s.wifi_enabled ? 'warn' : ''));
+      setTxt('dash-wifi-state', s.sta_connected ? t('statusConnected')
+        : (s.wifi_enabled ? t('statusDisconnected') : t('statusDisabled')));
+      setTxt('dash-wifi-ssid', s.sta_connected ? (s.wifi_ssid || s.sta_ip || '--')
+        : (s.ap_active ? (s.ap_ssid || 'AP') : (s.wifi_ssid || '--')));
+      setTxt('dash-wifi-detail', s.sta_connected
+        ? ('IP ' + (s.sta_ip || '--') + (s.wifi_rssi ? ' · ' + s.wifi_rssi + ' dBm' : ''))
+        : ('AP ' + (s.ap_ip || '--')));
+
+      setPillState(document.getElementById('dash-nrl-pill'), s.nrl_linked ? 'ok' : '');
+      setTxt('dash-nrl-state', s.nrl_linked ? t('statusLinked') : t('statusDisconnected'));
+      setTxt('dash-nrl-server', s.server_host ? (s.server_host + ':' + s.server_port) : '--');
+      setTxt('dash-nrl-detail', (s.voice_codec || 'G.711') + ' · ' + (s.callsign || '---') + '-' + (s.callsign_ssid || 0));
+
+      setPillState(document.getElementById('dash-fmo-pill'),
+        s.fmo_connected ? 'ok' : (s.fmo_enabled ? 'warn' : ''));
+      setTxt('dash-fmo-state', s.fmo_connected ? t('statusConnected')
+        : (s.fmo_enabled ? t('statusDisconnected') : t('statusDisabled')));
+      setTxt('dash-fmo-server', s.fmo_server || '--');
+      setTxt('dash-fmo-detail', s.fmo_tx ? 'TX → FMO' : (s.fmo_enabled ? 'RX / Monitor' : t('statusIdle')));
+
+      const dBatt = document.getElementById('dash-batt-pill');
+      if (dBatt) {
+        if (s.has_battery && s.battery_mv > 0) {
+          dBatt.hidden = false;
+          dBatt.textContent = (s.battery_mv / 1000).toFixed(2) + 'V';
+        } else {
+          dBatt.hidden = true;
+        }
+      }
+      setTxt('dash-mem-main', t('dashHeapLabel') + ' ' + formatKb(s.heap_free));
+      setTxt('dash-mem-detail', t('dashPsramLabel') + ' ' + formatKb(s.psram_free) + ' · ' + (s.board || ''));
+    }
+
+    async function fetchApiStatus() {
+      try {
+        const r = await fetch('/api/status', { cache: 'no-store' });
+        if (!r.ok) return;
+        renderStatusSnapshot(await r.json());
+      } catch (_) {}
+    }
+
+    async function fetchVoxLevel() {
+      const el = document.getElementById('vox-level');
+      if (!el) return;
+      try {
+        const r = await fetch('/vox_level', { cache: 'no-store' });
+        if (!r.ok) return;
+        const j = await r.json();
+        const aes = (typeof j.aes17_db === 'number') ? j.aes17_db : (j.level_db || -90);
+        const pk = (typeof j.peak_db === 'number') ? j.peak_db : aes;
+        el.textContent = 'AES17 ' + aes.toFixed(1) + ' | Peak(2s) ' + pk.toFixed(1) + ' dBFS';
+        const pct = (db) => Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+        const fill = document.getElementById('vox-meter-fill');
+        const peak = document.getElementById('vox-meter-peak');
+        const badge = document.getElementById('vox-tx-badge');
+        if (fill) fill.style.width = pct(aes).toFixed(1) + '%';
+        if (peak) peak.style.left = pct(pk).toFixed(1) + '%';
+        if (badge) badge.hidden = !j.active;
+      } catch (_) {}
+    }
+
+    function fmtNum(v, suffix, digits) {
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) return '-';
+      return Number(v).toFixed(digits === undefined ? 0 : digits) + (suffix || '');
+    }
+
+    function renderGpsInfo(gps) {
+      const panel = document.getElementById('gps-live-panel');
+      if (!panel) return;
+      const connected = !!(gps && gps.connected);
+      panel.hidden = !connected;
+      if (!connected) return;
+      const fixed = !!gps.fix;
+      const set = (id, val) => { const e = document.getElementById(id); if (e) e.textContent = val; };
+      set('gps-live-state', 'NMEA: OK');
+      set('gps-live-fix', fixed ? t('gpsFixed') : t('gpsAcquiring'));
+      set('gps-live-satellites', gps.satellites === undefined ? '-' : String(gps.satellites));
+      set('gps-live-visible', gps.visible_satellites === undefined ? '-' : String(gps.visible_satellites));
+      set('gps-live-latitude', fixed ? fmtNum(gps.lat, '', 6) : '-');
+      set('gps-live-longitude', fixed ? fmtNum(gps.lon, '', 6) : '-');
+      set('gps-live-speed', fixed ? fmtNum(gps.speed, ' km/h', 1) : '-');
+      set('gps-live-course', fixed ? fmtNum(gps.course, '\u00b0', 0) : '-');
+      set('gps-live-altitude', fixed ? fmtNum(gps.alt, ' m', 1) : '-');
+      let quality = gps.quality === undefined ? '-' : 'Q=' + gps.quality;
+      if (gps.hdop !== undefined) quality += ' / HDOP=' + fmtNum(gps.hdop, '', 1);
+      set('gps-live-accuracy', quality);
+      set('gps-live-updated', fmtNum(Number(gps.age_ms) / 1000, ' s', 1));
+      set('gps-live-gsv-updated', gps.gsv_age_ms === undefined ? '-' : fmtNum(Number(gps.gsv_age_ms) / 1000, ' s', 1));
+      const signals = Array.isArray(gps.satellite_signals) ? gps.satellite_signals.slice() : [];
+      signals.sort((a, b) => Number(b.snr) - Number(a.snr));
+      set('gps-live-signals', signals.length ? signals.map((s) => {
+        const id = String(s.talker || '--') + String(s.prn).padStart(2, '0');
+        const elv = Number(s.elevation) >= 0 ? s.elevation + '\u00b0' : '--';
+        const az = Number(s.azimuth) >= 0 ? s.azimuth + '\u00b0' : '--';
+        const snr = Number(s.snr) >= 0 ? s.snr + ' dB-Hz' : '--';
+        return id + '  EL ' + elv + '  AZ ' + az + '  SNR ' + snr;
+      }).join('\n') : t('gpsNoSatelliteSignals'));
+    }
+
+    async function fetchAprsAndGps() {
+      const hasAprs = !!document.getElementById('aprs-stn-body');
+      const hasGps = !!document.getElementById('gps-live-panel');
+      if (!hasAprs && !hasGps) return;
+      try {
+        const r = await fetch('/aprs/stations', { cache: 'no-store' });
+        if (!r.ok) return;
+        const data = await r.json();
+        if (!data) return;
+        renderGpsInfo(data.gps_info);
+        const body = document.getElementById('aprs-stn-body');
+        if (!body || !Array.isArray(data.stations)) return;
+        const st = document.getElementById('aprs-stn-status');
+        if (st) {
+          st.textContent = (data.net ? 'APRS-IS: OK' : 'APRS-IS: --') +
+            '  GPS: ' + (data.gps ? 'FIX' : (data.gps_info && data.gps_info.connected ? 'DATA' : '--')) +
+            '  RX: ' + data.rx + '  TX: ' + data.tx;
+        }
+        body.innerHTML = '';
+        if (!data.stations.length) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 9;
+          td.className = 'hint';
+          td.textContent = t('aprsStnEmpty');
+          tr.appendChild(td);
+          body.appendChild(tr);
+          return;
+        }
+        data.stations.forEach((s) => {
+          const tr = document.createElement('tr');
+          const cell = (txt) => { const td = document.createElement('td'); td.textContent = txt; tr.appendChild(td); };
+          cell(s.name);
+          cell(fmtNum(s.lat, '', 4) + ', ' + fmtNum(s.lon, '', 4));
+          cell(fmtNum(s.alt, ' m'));
+          cell(fmtNum(s.dist, ' km', 1));
+          const spd = (s.spd !== null && s.spd !== undefined) ? fmtNum(s.spd, ' km/h')
+            : ((s.dspd !== null && s.dspd !== undefined) ? '~' + fmtNum(s.dspd, ' km/h') : '-');
+          cell(spd);
+          cell(s.crs ? (s.crs % 360) + '\u00b0' : '-');
+          cell(s.rf ? 'RF' : 'IS');
+          cell(s.age < 60 ? s.age + 's' : Math.floor(s.age / 60) + 'm');
+          cell(s.cmt || '');
+          body.appendChild(tr);
+        });
+      } catch (_) {}
+    }
+
+    function applyFeaturesVisibility(feats) {
+      if (!feats) return;
+      Object.keys(feats).forEach((name) => {
+        const on = !!feats[name];
+        document.querySelectorAll('[data-feature="' + name + '"]').forEach((el) => {
+          el.hidden = !on;
+        });
+        document.querySelectorAll('input[data-feature-toggle="' + name + '"]').forEach((cb) => {
+          if (cb !== document.activeElement) cb.checked = on;
+        });
+      });
+    }
+
+    function togglePortalFeature(checkbox) {
+      const name = checkbox && checkbox.getAttribute('data-feature-toggle');
+      if (!name) return;
+      const enabled = !!checkbox.checked;
+      checkbox.disabled = true;
+      const body = new URLSearchParams({ feature: name, enabled: enabled ? '1' : '0' });
+      fetch('/api/features', { method: 'POST', body, cache: 'no-store' })
+        .then((r) => r.json())
+        .then((res) => {
+          if (!res || !res.ok) throw new Error((res && res.error) || t('saveFailed'));
+          if (res.features) applyFeaturesVisibility(res.features);
+          showToast(enabled ? t('featEnabledToast') : t('featDisabledToast'), 'ok');
+        })
+        .catch((err) => {
+          checkbox.checked = !enabled;
+          showToast((err && err.message) || t('saveFailed'), 'err');
+        })
+        .finally(() => {
+          checkbox.disabled = false;
+        });
+    }
+
+    function systemAction(action) {
+      if (action === 'reboot' && !confirm(t('dashRebootConfirm'))) return;
+      const body = new URLSearchParams({ action });
+      fetch('/api/system', { method: 'POST', body, cache: 'no-store' })
+        .then((r) => r.json())
+        .then((res) => {
+          if (!res || !res.ok) throw new Error((res && res.error) || t('saveFailed'));
+          showToast(t('dashRebooting'), 'ok');
+          let tries = 0;
+          const waitBack = () => {
+            if (++tries > 25) return;
+            fetch('/ping?_=' + Date.now(), { cache: 'no-store' })
+              .then((r) => {
+                if (r.ok) {
+                  showToast(t('dashRebooted'), 'ok');
+                  fetchApiStatus();
+                } else {
+                  setTimeout(waitBack, 1800);
+                }
+              }).catch(() => setTimeout(waitBack, 1800));
+          };
+          setTimeout(waitBack, 3000);
+        })
+        .catch((err) => showToast(err.message || t('saveFailed'), 'err'));
+    }
+
+    function updateActiveNav(path) {
+      const norm = (path || '/').split('?')[0] || '/';
+      document.querySelectorAll('.sidebar-nav a[data-path], .bottom-nav a[data-path]').forEach((a) => {
+        a.classList.toggle('active', a.getAttribute('data-path') === norm);
+      });
+    }
+
+    let setupConnectingTarget = '';
+    let setupWatchTimer = null;
+
+    function showSetupResult(kind, msg, sub, showEnter) {
+      const box = document.getElementById('setup-result-box');
+      const m = document.getElementById('setup-result-msg');
+      const s = document.getElementById('setup-result-sub');
+      const tip = document.getElementById('setup-result-tip');
+      const actions = document.getElementById('setup-result-actions');
+      if (!box) return;
+      box.hidden = false;
+      box.classList.remove('ok', 'warn');
+      if (kind) box.classList.add(kind);
+      if (m) m.textContent = msg || '';
+      if (s) s.textContent = sub || '';
+      if (tip) tip.hidden = !showEnter;
+      if (actions) actions.hidden = !showEnter;
+    }
+
+    function toggleSetupPassword(btn) {
+      const input = document.getElementById('setup-password');
+      if (!input) return;
+      input.type = (input.type === 'password') ? 'text' : 'password';
+      if (btn) btn.style.opacity = (input.type === 'text') ? '1' : '0.75';
+    }
+
+    function selectSetupSsid(ssid) {
+      const ssidInput = document.getElementById('setup-ssid');
+      const passInput = document.getElementById('setup-password');
+      if (ssidInput) {
+        if (ssidInput.value !== ssid && passInput && passInput.value === passInput.defaultValue) {
+          passInput.value = '';
+        }
+        ssidInput.value = ssid;
+      }
+      document.querySelectorAll('#setup-wifi-list .setup-wifi-item').forEach((el) => {
+        el.classList.toggle('selected', el.getAttribute('data-ssid') === ssid);
+      });
+      if (passInput) passInput.focus();
+    }
+
+    function bindSetupWifiClicks() {
+      document.querySelectorAll('#setup-wifi-list .setup-wifi-item').forEach((el) => {
+        el.addEventListener('click', () => selectSetupSsid(el.getAttribute('data-ssid') || ''));
+      });
+    }
+
+    async function setupScanWifi() {
+      const btn = document.getElementById('setup-scan-btn');
+      const status = document.getElementById('setup-scan-status');
+      const list = document.getElementById('setup-wifi-list');
+      if (btn) btn.disabled = true;
+      if (status) status.textContent = t('scanning');
+      try {
+        const r = await fetch('/scan', { cache: 'no-store' });
+        if (!r.ok) throw new Error('scan failed');
+        const items = await r.json();
+        const curSsid = (document.getElementById('setup-ssid') || {}).value || '';
+        if (list) {
+          list.innerHTML = '';
+          if (!Array.isArray(items) || !items.length) {
+            const empty = document.createElement('div');
+            empty.className = 'hint setup-empty';
+            empty.textContent = t('noneFound');
+            list.appendChild(empty);
+          } else {
+            items.forEach((item) => {
+              if (!item || !item.ssid) return;
+              const row = document.createElement('button');
+              row.type = 'button';
+              row.className = 'setup-wifi-item' + (item.ssid === curSsid ? ' selected' : '');
+              row.setAttribute('data-ssid', item.ssid);
+              const name = document.createElement('span');
+              name.className = 'setup-wifi-name';
+              name.textContent = item.ssid;
+              const badge = document.createElement('span');
+              const rssi = Number(item.rssi);
+              const cls = Number.isFinite(rssi) ? (rssi >= -65 ? 'strong' : (rssi >= -78 ? 'medium' : 'weak')) : '';
+              badge.className = 'rssi-badge ' + cls + ' mono';
+              badge.textContent = Number.isFinite(rssi) ? (rssi + ' dBm') : '';
+              row.appendChild(name);
+              row.appendChild(badge);
+              list.appendChild(row);
+            });
+            bindSetupWifiClicks();
+          }
+        }
+        if (status) {
+          status.textContent = (Array.isArray(items) && items.length)
+            ? (t('foundPrefix') + items.length + t('foundSuffix'))
+            : t('noneFound');
+        }
+      } catch (_) {
+        if (status) status.textContent = t('scanFailed');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function submitSetupForm(form) {
+      const ssidInput = document.getElementById('setup-ssid');
+      const btn = document.getElementById('setup-submit-btn');
+      const ssid = ssidInput ? ssidInput.value.trim() : '';
+      if (!ssid) {
+        showToast(t('wifiManualPlaceholder'), 'err');
+        if (ssidInput) ssidInput.focus();
+        return;
+      }
+      if (btn) btn.disabled = true;
+      postAndApply(form).then((reply) => {
+        if (btn) btn.disabled = false;
+        if (!reply || !reply.ok) {
+          showToast((reply && reply.error) || t('saveFailed'), 'err');
+          return;
+        }
+        setupConnectingTarget = ssid;
+        showToast(t('wifiConnectingToast'), 'ok');
+        showSetupResult('', t('setupConnectingMsg').replace('{ssid}', ssid), t('setupConnectingSub'), false);
+        if (setupWatchTimer) clearTimeout(setupWatchTimer);
+        let polls = 0;
+        const pollConn = () => {
+          if (!setupConnectingTarget) return;
+          fetchApiStatus();
+          if (++polls < 14) {
+            setupWatchTimer = setTimeout(pollConn, 1500);
+          } else if (setupConnectingTarget) {
+            showSetupResult('warn', t('setupTimeoutMsg'), t('setupTimeoutSub'), true);
+          }
+        };
+        setupWatchTimer = setTimeout(pollConn, 1800);
+      });
+    }
+
+    function initPageWidgets() {
+      stopPagePollers();
+      const isSetup = !!document.getElementById('setup-root');
+      const content = document.getElementById('app-content');
+      const activePath = (content && content.getAttribute('data-page')) || window.location.pathname;
+      updateActiveNav(activePath);
       applyLanguage(currentLang());
+      if (isSetup) {
+        bindSetupWifiClicks();
+        const setupForm = document.getElementById('setup-wifi-form');
+        if (setupForm) {
+          setupForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitSetupForm(setupForm);
+          });
+        }
+        addPoller(fetchApiStatus, 2500);
+        return;
+      }
       syncDhcpFields();
       loadNrlServers();
-      if (window.RADIO_FAVS) {
+
+      const favDataEl = document.getElementById('radio-favs-data');
+      if (favDataEl) {
+        try {
+          const parsed = JSON.parse(favDataEl.textContent || '{}');
+          if (Array.isArray(parsed.favs)) {
+            renderRadioFavs(parsed.favs, parsed.cur);
+            applyLanguage(currentLang());
+          }
+        } catch (_) {}
+      } else if (window.RADIO_FAVS) {
         renderRadioFavs(window.RADIO_FAVS, window.RADIO_FAV_CUR);
-        applyLanguage(currentLang()); // translate the freshly rendered rows
+        applyLanguage(currentLang());
       }
+
       if (document.getElementById('music-player-panel')) {
         musicLibraryPost('snapshot', null, false);
-        setInterval(() => musicLibraryPost('status', null, true), 3000);
+        addPoller(() => musicLibraryPost('status', null, true), 3000);
       }
+      if (document.getElementById('vox-level')) {
+        addPoller(fetchVoxLevel, 650);
+      }
+      if (document.getElementById('aprs-stn-body') || document.getElementById('gps-live-panel')) {
+        addPoller(fetchAprsAndGps, 1500);
+      }
+
+      // Status poller: fast on Dashboard & Wi-Fi, gentle elsewhere.
+      const statusInterval = (document.getElementById('dash-root') || document.getElementById('wifi-live-bar')) ? 3000 : 8000;
+      addPoller(fetchApiStatus, statusInterval);
+
       const expert = document.getElementById('audio-expert-mode');
       if (expert) {
         expert.checked = false;
@@ -1566,15 +2353,98 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
         enforceUtf8ByteLimit(input);
         input.addEventListener('input', () => enforceUtf8ByteLimit(input));
       });
-      document.querySelectorAll('form').forEach((form) => {
-        // Intercept explicit Save-button submits: send via AJAX so the page
-        // never reloads, then reflect the server's echoed values back into the
-        // inputs and flash the button.
+      const scope = content || document;
+      scope.querySelectorAll('form').forEach((form) => {
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           submitFormFromButton(form);
         });
       });
+      const wifiSelect = document.getElementById('wifi-ssid-select');
+      if (wifiSelect) {
+        wifiSelect.addEventListener('change', () => {
+          const passInput = wifiSelect.form ? wifiSelect.form.querySelector('input[name="wifi_password"]') : null;
+          if (passInput && passInput.value === passInput.defaultValue) {
+            passInput.value = '';
+          }
+        });
+      }
+    }
+
+    async function navigateTo(url, pushHistory) {
+      const container = document.getElementById('app-content');
+      if (!container) {
+        window.location.href = url;
+        return;
+      }
+      if (pjaxInFlight) {
+        try { pjaxInFlight.abort(); } catch (_) {}
+      }
+      const ctrl = new AbortController();
+      pjaxInFlight = ctrl;
+      container.classList.add('is-loading');
+      openSidebar(false);
+      try {
+        const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: ctrl.signal });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const next = doc.getElementById('app-content');
+        if (!next) {
+          window.location.href = url;
+          return;
+        }
+        container.innerHTML = next.innerHTML;
+        container.setAttribute('data-page', next.getAttribute('data-page') || url);
+        if (doc.title) document.title = doc.title;
+        if (pushHistory !== false) {
+          history.pushState({ pjax: true, url }, '', url);
+        }
+        window.scrollTo(0, 0);
+        initPageWidgets();
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        window.location.href = url;
+      } finally {
+        if (pjaxInFlight === ctrl) pjaxInFlight = null;
+        container.classList.remove('is-loading');
+      }
+    }
+
+    function initShellOnce() {
+      const openBtn = document.getElementById('sidebar-open');
+      const closeBtn = document.getElementById('sidebar-close');
+      const moreBtn = document.getElementById('bottom-more');
+      const backdrop = document.getElementById('drawer-backdrop');
+      if (openBtn) openBtn.addEventListener('click', () => openSidebar(true));
+      if (closeBtn) closeBtn.addEventListener('click', () => openSidebar(false));
+      if (moreBtn) moreBtn.addEventListener('click', () => openSidebar(true));
+      if (backdrop) backdrop.addEventListener('click', () => openSidebar(false));
+
+      document.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const link = e.target && e.target.closest ? e.target.closest('a[data-nav="1"]') : null;
+        if (!link) return;
+        const href = link.getAttribute('href');
+        if (!href || href.startsWith('http://') || href.startsWith('https://')) return;
+        e.preventDefault();
+        if (href === window.location.pathname) {
+          openSidebar(false);
+          return;
+        }
+        navigateTo(href, true);
+      });
+
+      window.addEventListener('popstate', () => {
+        navigateTo(window.location.pathname + window.location.search, false);
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          activePollers.forEach((p) => p.fn());
+        }
+      });
+
       document.querySelectorAll('input[name="lang"]').forEach((r) => {
         r.addEventListener('change', function () {
           if (this.checked) {
@@ -1583,6 +2453,11 @@ Object.assign(translations.zh, {sensorStatus: '传感器', radioConfig: '射频�
           }
         });
       });
+    }
+
+    function initPortal() {
+      initShellOnce();
+      initPageWidgets();
     }
 
     if (document.readyState === 'loading') {

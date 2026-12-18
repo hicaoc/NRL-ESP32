@@ -127,6 +127,7 @@ size_t s_last_voice_payload_size = 0u;
 volatile uint32_t s_next_wifi_retry_ms = 0u;
 volatile uint8_t s_wifi_connect_failures = 0u;
 volatile bool s_force_wifi_connect = false;
+std::atomic<uint32_t> s_wifi_config_gen{0u};
 NRL_PSRAM_BSS uint8_t s_rx_packet_buffer[kNrlMaxPacketSize];
 NRL_PSRAM_BSS uint8_t s_at_reply_packet[kNrlMaxPacketSize];
 uint8_t s_sci_tx_packet[kNrlHeaderSize + kSciPayloadMaxBytes];
@@ -696,10 +697,11 @@ static void btHfpSinkWrite(const uint8_t /*source_id*/,
     NRL_BtHfp_PushPlayback(samples, sample_count);
 }
 
-static WifiConnResult connectSavedWifi(const ExternalRadioConfig *config)
+static WifiConnResult connectSavedWifi(const ExternalRadioConfig *config,
+                                       const bool prefer_primary_first)
 {
     if (config == nullptr) {
-        return wifiEnsureConnected(NRL_AUDIO_WIFI_SSID, NRL_AUDIO_WIFI_PASSWORD, 10000u);
+        return wifiEnsureConnected(NRL_AUDIO_WIFI_SSID, NRL_AUDIO_WIFI_PASSWORD, 20000u);
     }
 
     ExternalWifiProfile profiles[EXTERNAL_RADIO_MAX_WIFI_PROFILES] = {};
@@ -707,16 +709,33 @@ static WifiConnResult connectSavedWifi(const ExternalRadioConfig *config)
         profiles, EXTERNAL_RADIO_MAX_WIFI_PROFILES);
     if (count == 0U) return WIFI_CONN_FAILED;
 
+    bool attempted[EXTERNAL_RADIO_MAX_WIFI_PROFILES] = {};
+    WifiConnResult last = WIFI_CONN_FAILED;
+
+    // Right after the user saves new Wi-Fi credentials (or when only one
+    // profile exists), try slot 0 directly without spending 5 s on an active
+    // scan first: newly added profiles are promoted to slot 0, and skipping
+    // the scan connects faster and handles hidden / crowded APs cleanly.
+    if (prefer_primary_first || count == 1U) {
+        attempted[0] = true;
+        ESP_LOGI(TAG, "trying primary Wi-Fi 1/%u: \"%s\"",
+                 static_cast<unsigned>(count), profiles[0].ssid);
+        last = wifiEnsureConnected(profiles[0].ssid,
+                                   profiles[0].password, 20000u);
+        if (last == WIFI_CONN_OK || last == WIFI_ALREADY_ON_SSID || count == 1U) {
+            return last;
+        }
+    }
+
     // Scan once so unavailable profiles do not each consume a full connection
     // timeout. Saved order is the priority; hidden/not-seen profiles are still
     // attempted afterward so hidden SSIDs remain supported.
     NrlWifiScanResult scanned[32] = {};
     const bool scan_ok = nrlWifiScanStartBlocking(5000u);
     const size_t scanned_count = scan_ok ? nrlWifiScanGetCache(scanned, 32U) : 0U;
-    bool attempted[EXTERNAL_RADIO_MAX_WIFI_PROFILES] = {};
-    WifiConnResult last = WIFI_CONN_FAILED;
 
     for (size_t i = 0; i < count; ++i) {
+        if (attempted[i]) continue;
         bool visible = !scan_ok;
         for (size_t j = 0; j < scanned_count; ++j) {
             if (strcmp(profiles[i].ssid, scanned[j].ssid) == 0) {
@@ -730,7 +749,7 @@ static WifiConnResult connectSavedWifi(const ExternalRadioConfig *config)
                  static_cast<unsigned>(i + 1U), static_cast<unsigned>(count),
                  profiles[i].ssid);
         last = wifiEnsureConnected(profiles[i].ssid,
-                                   profiles[i].password, 10000u);
+                                   profiles[i].password, 20000u);
         if (last == WIFI_CONN_OK || last == WIFI_ALREADY_ON_SSID) return last;
     }
     for (size_t i = 0; i < count; ++i) {
@@ -739,7 +758,7 @@ static WifiConnResult connectSavedWifi(const ExternalRadioConfig *config)
                  static_cast<unsigned>(i + 1U), static_cast<unsigned>(count),
                  profiles[i].ssid);
         last = wifiEnsureConnected(profiles[i].ssid,
-                                   profiles[i].password, 10000u);
+                                   profiles[i].password, 20000u);
         if (last == WIFI_CONN_OK || last == WIFI_ALREADY_ON_SSID) return last;
     }
     return last;
@@ -748,7 +767,8 @@ static WifiConnResult connectSavedWifi(const ExternalRadioConfig *config)
 static bool ensureNetworkAndUdp(void)
 {
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
-    if (s_next_wifi_retry_ms != 0u &&
+    if (!s_force_wifi_connect &&
+        s_next_wifi_retry_ms != 0u &&
         static_cast<int32_t>(now - s_next_wifi_retry_ms) < 0) {
         return false;
     }
@@ -801,9 +821,18 @@ static bool ensureNetworkAndUdp(void)
             s_next_wifi_retry_ms = now + 15000u;
             return false;
         }
+        const bool forced = s_force_wifi_connect;
+        const uint32_t attempt_gen = s_wifi_config_gen.load(std::memory_order_relaxed);
         s_force_wifi_connect = false;
-        const WifiConnResult result = connectSavedWifi(config);
+        const WifiConnResult result = connectSavedWifi(config, forced);
         if (result != WIFI_CONN_OK && result != WIFI_ALREADY_ON_SSID) {
+            // If fresh credentials arrived while this attempt was in flight,
+            // do not arm the 30 s backoff -- let the next loop try them immediately.
+            if (s_wifi_config_gen.load(std::memory_order_relaxed) != attempt_gen ||
+                s_force_wifi_connect) {
+                s_next_wifi_retry_ms = 0u;
+                return false;
+            }
             if (s_wifi_connect_failures < 0xFFu) {
                 s_wifi_connect_failures = static_cast<uint8_t>(s_wifi_connect_failures + 1u);
             }
@@ -1201,13 +1230,14 @@ static void restartTransport(const bool restart_wifi, const bool restart_udp)
         }
     }
     if (restart_wifi) {
-        nrlWifiDisconnect();
-        // Clear the retry backoff and failure counter so the bridge task
-        // tries the new credentials on its next loop iteration instead of
-        // waiting out the 30s backoff from the previous bad SSID. Without
-        // this, submitting a new SSID via the config portal silently waits
-        // up to 30s before the device leaves AP fallback for STA.
+        // Bump generation and clear backoff BEFORE disconnecting so any
+        // in-flight connectSavedWifi() that aborts sees the new generation and
+        // does not clobber s_next_wifi_retry_ms with a 30 s backoff.
+        s_wifi_config_gen.fetch_add(1u, std::memory_order_relaxed);
         s_force_wifi_connect = true;
+        s_next_wifi_retry_ms = 0u;
+        s_wifi_connect_failures = 0u;
+        nrlWifiDisconnect();
         s_next_wifi_retry_ms = 0u;
         s_wifi_connect_failures = 0u;
     }
@@ -1337,7 +1367,7 @@ static void bridgeTask(void *)
     }
     while (true) {
         if (!ensureNetworkAndUdp()) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
+            vTaskDelay(pdMS_TO_TICKS(s_force_wifi_connect ? 50 : 1000));
             continue;
         }
 

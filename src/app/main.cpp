@@ -76,6 +76,7 @@ bool s_full_app_started = false;
 bool s_waiting_for_provisioning = false;
 uint32_t s_next_provision_wifi_attempt_ms = 0u;
 uint32_t s_seen_config_generation = 0u;
+uint32_t s_prov_attempt_generation = 0u;
 volatile bool s_prov_connect_running = false;
 volatile bool s_prov_connect_done = false;
 volatile WifiConnResult s_prov_connect_result = WIFI_CONN_FAILED;
@@ -138,7 +139,7 @@ static WifiConnResult connectSavedWifiLight()
     ESP_LOGI(TAG, "provisioning: trying primary WiFi 1/%u: \"%s\"",
              static_cast<unsigned>(count), profiles[0].ssid);
     WifiConnResult last = wifiEnsureConnected(profiles[0].ssid,
-                                              profiles[0].password, 10000u);
+                                              profiles[0].password, 20000u);
     if (last == WIFI_CONN_OK || last == WIFI_ALREADY_ON_SSID) {
         return last;
     }
@@ -168,7 +169,7 @@ static WifiConnResult connectSavedWifiLight()
                  static_cast<unsigned>(count),
                  profiles[i].ssid);
         last = wifiEnsureConnected(profiles[i].ssid,
-                                   profiles[i].password, 10000u);
+                                   profiles[i].password, 20000u);
         if (last == WIFI_CONN_OK || last == WIFI_ALREADY_ON_SSID) {
             return last;
         }
@@ -183,7 +184,7 @@ static WifiConnResult connectSavedWifiLight()
                  static_cast<unsigned>(count),
                  profiles[i].ssid);
         last = wifiEnsureConnected(profiles[i].ssid,
-                                   profiles[i].password, 10000u);
+                                   profiles[i].password, 20000u);
         if (last == WIFI_CONN_OK || last == WIFI_ALREADY_ON_SSID) {
             return last;
         }
@@ -630,7 +631,12 @@ static void pollProvisioningStart()
     const uint32_t generation = CONFIG_NOTIFY_Generation();
     if (generation != s_seen_config_generation) {
         s_seen_config_generation = generation;
-        s_next_provision_wifi_attempt_ms = 0u;
+        // Brief grace delay so the portal HTTP response reaches the phone
+        // before STA all-channel scan hops the radio off the AP channel.
+        s_next_provision_wifi_attempt_ms = nowMsApp() + 350u;
+        if (s_prov_connect_running) {
+            nrlWifiDisconnect();
+        }
     }
 
     if (s_prov_connect_done) {
@@ -647,6 +653,11 @@ static void pollProvisioningStart()
             vTaskDelay(pdMS_TO_TICKS(300));
             BLEConfig_Stop();
             initFullApp();
+            return;
+        }
+        if (s_seen_config_generation != s_prov_attempt_generation) {
+            // Newer credentials arrived mid-attempt; retry immediately without backoff.
+            s_next_provision_wifi_attempt_ms = 0u;
             return;
         }
         BLEConfig_ReportWifiResult(false);
@@ -678,6 +689,7 @@ static void pollProvisioningStart()
     }
 
     ESP_LOGI(TAG, "provisioning: saved WiFi found, connecting before full app start");
+    s_prov_attempt_generation = s_seen_config_generation;
     s_prov_connect_running = true;
     s_prov_connect_done = false;
     if (xTaskCreatePinnedToCore(provWifiConnectTask, "prov_wifi", 4096, nullptr, 3,

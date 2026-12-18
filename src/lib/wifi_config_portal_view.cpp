@@ -1,9 +1,11 @@
 #include "wifi_config_portal_view.h"
+#include "wifi_config_portal.h"
 
 #include "nrl_net_compat.h"
 #include "nrl_version.h"
 #include "wifi_config_portal_page.generated.h"
 #include "wifi_config_portal_sections.generated.h"
+#include "wifi_setup_portal_page.generated.h"
 #include "wifi_update_portal_page.generated.h"
 #include "../app/driver/board_pins.h"
 #include "../app/driver/display.h"
@@ -172,19 +174,137 @@ static std::string buildPageWithFormSections(const std::string &form_sections)
     return html;
 }
 
-// One link back to the simple navigation home shown on every sub-page.
-static const char kBackHomeLink[] =
-    "<a href=\"/\" data-i18n=\"backHome\">&larr; Back to home</a>";
-
-static std::string navCard(const char *href, const char *i18n_key, const char *label)
+static std::string navSvg(const char *path_d)
 {
-    std::string html = "<a class=\"nav-card\" href=\"";
+    std::string s = "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" "
+                    "stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" "
+                    "stroke-linejoin=\"round\" aria-hidden=\"true\">";
+    s += path_d;
+    s += "</svg>";
+    return s;
+}
+
+static std::string sidebarItem(const char *href,
+                               const char *i18n_key,
+                               const char *label,
+                               const char *svg_paths,
+                               const bool pjax,
+                               const char *active_path,
+                               const char *feature_name = nullptr,
+                               const bool feature_visible = true)
+{
+    const bool is_active = (active_path != nullptr && strcmp(active_path, href) == 0);
+    std::string html = "<a class=\"nav-item";
+    if (is_active) html += " active";
+    html += "\" href=\"";
     html += href;
-    html += "\"><span class=\"nav-card-label\" data-i18n=\"";
+    html += "\" data-path=\"";
+    html += href;
+    html += "\"";
+    if (pjax) html += " data-nav=\"1\"";
+    if (feature_name != nullptr && feature_name[0] != '\0') {
+        html += " data-feature=\"";
+        html += feature_name;
+        html += "\"";
+        if (!feature_visible) html += " hidden";
+    }
+    html += ">";
+    html += navSvg(svg_paths);
+    html += "<span data-i18n=\"";
     html += i18n_key;
     html += "\">";
     html += label;
     html += "</span></a>";
+    return html;
+}
+
+static std::string buildSidebarNav(const char *active_path)
+{
+    static const char kIcoHome[] = "<rect x=\"3\" y=\"3\" width=\"7\" height=\"9\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"5\" rx=\"1\"/><rect x=\"14\" y=\"12\" width=\"7\" height=\"9\" rx=\"1\"/><rect x=\"3\" y=\"16\" width=\"7\" height=\"5\" rx=\"1\"/>";
+    static const char kIcoWifi[] = "<path d=\"M5 12.55a11 11 0 0 1 14.08 0\"/><path d=\"M1.42 9a16 16 0 0 1 21.16 0\"/><path d=\"M8.53 16.11a6 6 0 0 1 6.95 0\"/><line x1=\"12\" y1=\"20\" x2=\"12.01\" y2=\"20\"/>";
+    static const char kIcoNrl[] = "<circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"M16.2 7.8a6 6 0 0 1 0 8.4\"/><path d=\"M7.8 16.2a6 6 0 0 1 0-8.4\"/><path d=\"M19.1 4.9a10 10 0 0 1 0 14.2\"/><path d=\"M4.9 19.1a10 10 0 0 1 0-14.2\"/>";
+    static const char kIcoFmo[] = "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M2 12h20\"/><path d=\"M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z\"/>";
+    static const char kIcoAudio[] = "<polygon points=\"11 5 6 9 2 9 2 15 6 15 11 19 11 5\"/><path d=\"M15.54 8.46a5 5 0 0 1 0 7.07\"/><path d=\"M19.07 4.93a10 10 0 0 1 0 14.14\"/>";
+    static const char kIcoRadio[] = "<rect x=\"4\" y=\"8\" width=\"16\" height=\"12\" rx=\"2\"/><path d=\"M8 8V4\"/><circle cx=\"9\" cy=\"14\" r=\"2\"/><line x1=\"14\" y1=\"12\" x2=\"17\" y2=\"12\"/><line x1=\"14\" y1=\"16\" x2=\"17\" y2=\"16\"/>";
+    static const char kIcoSignal[] = "<polyline points=\"2 12 6 12 9 4 15 20 18 12 22 12\"/>";
+    static const char kIcoAprs[] = "<path d=\"M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>";
+    static const char kIcoMedia[] = "<path d=\"M9 18V5l12-2v13\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><circle cx=\"18\" cy=\"16\" r=\"3\"/>";
+    static const char kIcoSerial[] = "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\"/><line x1=\"9\" y1=\"1\" x2=\"9\" y2=\"4\"/><line x1=\"15\" y1=\"1\" x2=\"15\" y2=\"4\"/><line x1=\"9\" y1=\"20\" x2=\"9\" y2=\"23\"/><line x1=\"15\" y1=\"20\" x2=\"15\" y2=\"23\"/>";
+    static const char kIcoSensor[] = "<path d=\"M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z\"/>";
+    static const char kIcoBatt[] = "<rect x=\"1\" y=\"6\" width=\"18\" height=\"12\" rx=\"2\"/><line x1=\"23\" y1=\"13\" x2=\"23\" y2=\"11\"/>";
+    static const char kIcoOta[] = "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"17 8 12 3 7 8\"/><line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"15\"/>";
+
+    const bool feat_fmo = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO);
+    const bool feat_aprs = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS);
+    const bool feat_sig = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING);
+    const bool feat_media = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA);
+    const bool feat_serial = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL);
+
+    std::string html;
+    html.reserve(3400);
+    html += "<div class=\"nav-group\">";
+    html += sidebarItem("/", "navDashboard", "Overview", kIcoHome, true, active_path);
+    html += "</div>";
+
+    html += "<div class=\"nav-group\"><div class=\"nav-group-label\" data-i18n=\"navGroupConn\">Connectivity</div>";
+    html += sidebarItem("/wifi", "wifiConfig", "WiFi Config", kIcoWifi, true, active_path);
+    html += sidebarItem("/nrl", "nrlConfig", "NRL Config", kIcoNrl, true, active_path);
+    html += sidebarItem("/fmo", "fmoConfig", "FMO Config", kIcoFmo, false, active_path, "fmo", feat_fmo);
+    html += "</div>";
+
+    html += "<div class=\"nav-group\"><div class=\"nav-group-label\" data-i18n=\"navGroupRadio\">Radio &amp; Audio</div>";
+    html += sidebarItem("/audio", "audioSettings", "Audio Settings", kIcoAudio, true, active_path);
+#if NRL_BOARD == NRL_BOARD_BH4TDV_RF
+    html += sidebarItem("/radio", "radioConfig", "RF Module", kIcoRadio, false, active_path);
+#else
+    (void)kIcoRadio;
+#endif
+#if NRL_HAS_SIGNALING
+    html += sidebarItem("/signaling", "signalingConfig", "Signaling / CTCSS", kIcoSignal, true, active_path, "signaling", feat_sig);
+#else
+    (void)kIcoSignal;
+    (void)feat_sig;
+#endif
+    html += sidebarItem("/aprs", "aprsConfig", "APRS", kIcoAprs, true, active_path, "aprs", feat_aprs);
+    html += "</div>";
+
+    html += "<div class=\"nav-group\"><div class=\"nav-group-label\" data-i18n=\"navGroupSys\">Peripherals &amp; System</div>";
+    html += sidebarItem("/media", "mediaConfig", "Media / Nanny", kIcoMedia, true, active_path, "media", feat_media);
+    html += sidebarItem("/serial", "serialGpsConfig", "Serial / GPS Config", kIcoSerial, true, active_path, "serial", feat_serial);
+#if NRL_BOARD == NRL_BOARD_BH4TDV_RF
+    html += sidebarItem("/sensors", "sensorStatus", "Sensors", kIcoSensor, false, active_path);
+#else
+    (void)kIcoSensor;
+#endif
+#if NRL_BOARD_IS_GEZIPAI_FAMILY
+    html += sidebarItem("/battery", "batteryConfig", "Battery", kIcoBatt, true, active_path);
+#else
+    (void)kIcoBatt;
+#endif
+    html += sidebarItem("/update", "firmwareUpdate", "Firmware Update", kIcoOta, false, active_path);
+    html += "</div>";
+    return html;
+}
+
+static std::string navCard(const char *href, const char *i18n_key, const char *label,
+                           const bool pjax = true, const char *feature_name = nullptr,
+                           const bool feature_visible = true)
+{
+    std::string html = "<a class=\"nav-card\" href=\"";
+    html += href;
+    html += "\"";
+    if (pjax) html += " data-nav=\"1\"";
+    if (feature_name != nullptr && feature_name[0] != '\0') {
+        html += " data-feature=\"";
+        html += feature_name;
+        html += "\"";
+        if (!feature_visible) html += " hidden";
+    }
+    html += "><span class=\"nav-card-label\" data-i18n=\"";
+    html += i18n_key;
+    html += "\">";
+    html += label;
+    html += "</span><span class=\"nav-card-arrow\" aria-hidden=\"true\">&rsaquo;</span></a>";
     return html;
 }
 
@@ -424,14 +544,16 @@ std::string WifiConfigPortalView_BuildNetworkSection(const ExternalRadioConfig *
     std::string saved_profiles;
     const size_t profile_count = EXTERNAL_RADIO_GetWifiProfileCount();
     for (size_t i = 0; i < profile_count; ++i) {
-        saved_profiles += "<form class=\"item-form\" method=\"post\" action=\"/save_wifi\" data-reload-on-save=\"1\">";
+        saved_profiles += "<form class=\"item-form saved-wifi-card\" method=\"post\" action=\"/save_wifi\" data-reload-on-save=\"1\">";
         saved_profiles += "<input type=\"hidden\" name=\"wifi_profile_index\" value=\"" + fromU32(i) + "\">";
-        saved_profiles += "<label><span class=\"mono\">" + fromU32(i + 1U) + ". " +
-                          htmlEscape(config->wifi_profiles[i].ssid) + "</span></label>";
+        saved_profiles += "<div class=\"saved-wifi-head\"><span class=\"priority-badge";
+        if (i == 0U) saved_profiles += " primary";
+        saved_profiles += " mono\">#" + fromU32(i + 1U) + "</span><strong class=\"mono saved-wifi-ssid\">" +
+                          htmlEscape(config->wifi_profiles[i].ssid) + "</strong></div>";
         saved_profiles += "<div class=\"actions\">";
         if (i > 0U) saved_profiles += "<button class=\"btn-small secondary\" type=\"button\" onclick=\"submitFormAction(this,'wifi_move_up')\" data-i18n=\"wifiPriorityUp\">Up</button>";
         if (i + 1U < profile_count) saved_profiles += "<button class=\"btn-small secondary\" type=\"button\" onclick=\"submitFormAction(this,'wifi_move_down')\" data-i18n=\"wifiPriorityDown\">Down</button>";
-        saved_profiles += "<button class=\"btn-small secondary\" type=\"button\" onclick=\"submitFormAction(this,'wifi_delete')\" data-i18n=\"wifiDelete\">Delete</button></div></form>";
+        saved_profiles += "<button class=\"btn-small secondary danger-outline\" type=\"button\" onclick=\"submitFormAction(this,'wifi_delete')\" data-i18n=\"wifiDelete\">Delete</button></div></form>";
     }
     if (saved_profiles.empty()) {
         saved_profiles = "<span class=\"hint\" data-i18n=\"wifiNoSaved\">No saved WiFi networks.</span>";
@@ -988,28 +1110,131 @@ std::string WifiConfigPortalView_BuildSignalingSections(void)
 
 std::string WifiConfigPortalView_BuildHomeCards(void)
 {
-    std::string html = "<div class=\"nav-cards\">";
-    html += navCard("/wifi", "wifiConfig", "WiFi Config");
-    html += navCard("/nrl", "nrlConfig", "NRL Config");
-    html += navCard("/fmo", "fmoConfig", "FMO Config");
-    html += navCard("/audio", "audioSettings", "Audio Settings");
-#if NRL_BOARD == NRL_BOARD_BH4TDV_RF
-    html += navCard("/radio", "radioConfig", "RF Module");
-#endif
-    html += navCard("/media", "mediaConfig", "Media / Nanny");
-    html += navCard("/aprs", "aprsConfig", "APRS");
+    std::string html;
+    html.reserve(2800);
+    html += R"HTML(
+<div class="dash-root" id="dash-root">
+  <section class="dash-setup-banner" id="dash-setup-banner")HTML";
+    if (nrlNetworkConnected()) {
+        html += " hidden";
+    }
+    html += R"HTML(>
+    <div>
+      <strong data-i18n="dashSetupTitle">Not connected to Wi-Fi</strong>
+      <p class="hint" data-i18n="dashSetupDesc">Connect this device to your router to enable NRL / FMO / OTA.</p>
+    </div>
+    <a class="button btn-small" href="/setup" data-i18n="dashSetupBtn">Quick Wi-Fi Setup</a>
+  </section>
+  <section class="dash-hero">
+    <div class="dash-hero-id">
+      <div class="dash-callsign-row">
+        <span class="dash-callsign mono" id="dash-callsign">{{CALLSIGN}}-{{CALLSIGN_SSID}}</span>
+        <span class="pill" id="dash-board-pill">--</span>
+        <span class="pill pill-ptt" id="dash-ptt" hidden>TX · PTT</span>
+        <span class="pill pill-sql" id="dash-sql" hidden>RX · SQL</span>
+      </div>
+      <div class="dash-meta mono">
+        <span data-i18n="firmwareVersion">Firmware version</span> <strong>v{{VERSION}}</strong>
+        &middot; <span data-i18n="dashUptime">Uptime</span> <strong id="dash-uptime">--</strong>
+      </div>
+    </div>
+    <div class="dash-hero-actions">
+      <a class="button btn-small" href="/update" data-i18n="firmwareUpdate">Firmware Update</a>
+      <button type="button" class="secondary btn-small" id="dash-reboot-btn" onclick="systemAction('reboot')" data-i18n="dashReboot">Reboot</button>
+    </div>
+  </section>
+
+  <section class="dash-grid">
+    <div class="stat-card">
+      <div class="stat-head"><span class="stat-title" data-i18n="dashNetTitle">Network</span><span class="pill" id="dash-wifi-pill"><i class="dot"></i><span id="dash-wifi-state">--</span></span></div>
+      <div class="stat-main mono" id="dash-wifi-ssid">--</div>
+      <div class="stat-sub mono" id="dash-wifi-detail">--</div>
+      <a class="stat-link" href="/wifi" data-nav="1" data-i18n="dashManageWifi">Manage Wi-Fi &rsaquo;</a>
+    </div>
+    <div class="stat-card">
+      <div class="stat-head"><span class="stat-title" data-i18n="dashNrlTitle">NRL Link</span><span class="pill" id="dash-nrl-pill"><i class="dot"></i><span id="dash-nrl-state">--</span></span></div>
+      <div class="stat-main mono" id="dash-nrl-server">--</div>
+      <div class="stat-sub mono" id="dash-nrl-detail">--</div>
+      <a class="stat-link" href="/nrl" data-nav="1" data-i18n="dashManageNrl">Configure NRL &rsaquo;</a>
+    </div>)HTML";
+    const bool feat_fmo = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO);
+    const bool feat_aprs = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS);
+    const bool feat_sig = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING);
+    const bool feat_media = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA);
+    const bool feat_serial = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL);
+
+    html += R"HTML(
+    <div class="stat-card" id="dash-fmo-card" data-feature="fmo")HTML";
+    if (!feat_fmo) html += " hidden";
+    html += R"HTML(>
+      <div class="stat-head"><span class="stat-title" data-i18n="dashFmoTitle">FMO-V4 Link</span><span class="pill" id="dash-fmo-pill"><i class="dot"></i><span id="dash-fmo-state">--</span></span></div>
+      <div class="stat-main mono" id="dash-fmo-server">--</div>
+      <div class="stat-sub mono" id="dash-fmo-detail">--</div>
+      <a class="stat-link" href="/fmo" data-i18n="dashManageFmo">Open FMO &rsaquo;</a>
+    </div>
+    <div class="stat-card">
+      <div class="stat-head"><span class="stat-title" data-i18n="dashSysTitle">System</span><span class="pill mono" id="dash-batt-pill" hidden>--V</span></div>
+      <div class="stat-main mono" id="dash-mem-main">--</div>
+      <div class="stat-sub mono" id="dash-mem-detail">--</div>
+      <a class="stat-link" href="/audio" data-nav="1" data-i18n="dashManageAudio">Audio Settings &rsaquo;</a>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <h2 data-i18n="featModulesTitle">Feature Modules</h2>
+      <span class="hint" data-i18n="featModulesHint">Optional modules are off by default; enable only what you use.</span>
+    </div>
+    <div class="grid">
+      <div class="item-form feat-row"><label class="hint"><input type="checkbox" data-feature-toggle="fmo" onchange="togglePortalFeature(this)" )HTML";
+    html += checkedAttr(feat_fmo);
+    html += R"HTML(><span><strong data-i18n="fmoConfig">FMO Config</strong><br><span class="hint" data-i18n="featFmoDesc">FMO-V4 voice link, server discovery and certificates</span></span></label></div>
+      <div class="item-form feat-row"><label class="hint"><input type="checkbox" data-feature-toggle="aprs" onchange="togglePortalFeature(this)" )HTML";
+    html += checkedAttr(feat_aprs);
+    html += R"HTML(><span><strong data-i18n="aprsConfig">APRS</strong><br><span class="hint" data-i18n="featAprsDesc">APRS-IS beacons, AFSK and iGate forwarding</span></span></label></div>)HTML";
 #if NRL_HAS_SIGNALING
-    html += navCard("/signaling", "signalingConfig", "Signaling / CTCSS");
+    html += R"HTML(
+      <div class="item-form feat-row"><label class="hint"><input type="checkbox" data-feature-toggle="signaling" onchange="togglePortalFeature(this)" )HTML";
+    html += checkedAttr(feat_sig);
+    html += R"HTML(><span><strong data-i18n="signalingConfig">Signaling / CTCSS</strong><br><span class="hint" data-i18n="featSigDesc">CW / MDC1200 / DTMF / CTCSS decode &amp; transmit</span></span></label></div>)HTML";
+#else
+    (void)feat_sig;
 #endif
-    html += navCard("/serial", "serialGpsConfig", "Serial / GPS Config");
+    html += R"HTML(
+      <div class="item-form feat-row"><label class="hint"><input type="checkbox" data-feature-toggle="media" onchange="togglePortalFeature(this)" )HTML";
+    html += checkedAttr(feat_media);
+    html += R"HTML(><span><strong data-i18n="mediaConfig">Media / Nanny</strong><br><span class="hint" data-i18n="featMediaDesc">ESP-NOW intercom, net radio, nanny beacon, SMB &amp; AI</span></span></label></div>
+      <div class="item-form feat-row"><label class="hint"><input type="checkbox" data-feature-toggle="serial" onchange="togglePortalFeature(this)" )HTML";
+    html += checkedAttr(feat_serial);
+    html += R"HTML(><span><strong data-i18n="serialGpsConfig">Serial / GPS Config</strong><br><span class="hint" data-i18n="featSerialDesc">UART passthrough and external GPS NMEA</span></span></label></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-head"><h2 data-i18n="dashQuickNav">Quick Access</h2></div>
+    <div class="nav-cards">
+)HTML";
+    html += navCard("/wifi", "wifiConfig", "WiFi Config", true);
+    html += navCard("/nrl", "nrlConfig", "NRL Config", true);
+    html += navCard("/fmo", "fmoConfig", "FMO Config", false, "fmo", feat_fmo);
+    html += navCard("/audio", "audioSettings", "Audio Settings", true);
 #if NRL_BOARD == NRL_BOARD_BH4TDV_RF
-    html += navCard("/sensors", "sensorStatus", "Sensors");
+    html += navCard("/radio", "radioConfig", "RF Module", false);
 #endif
-    html += navCard("/update", "firmwareUpdate", "Firmware Update");
+    html += navCard("/media", "mediaConfig", "Media / Nanny", true, "media", feat_media);
+    html += navCard("/aprs", "aprsConfig", "APRS", true, "aprs", feat_aprs);
+#if NRL_HAS_SIGNALING
+    html += navCard("/signaling", "signalingConfig", "Signaling / CTCSS", true, "signaling", feat_sig);
+#endif
+    html += navCard("/serial", "serialGpsConfig", "Serial / GPS Config", true, "serial", feat_serial);
+#if NRL_BOARD == NRL_BOARD_BH4TDV_RF
+    html += navCard("/sensors", "sensorStatus", "Sensors", false);
+#endif
+    html += navCard("/update", "firmwareUpdate", "Firmware Update", false);
 #if NRL_BOARD_IS_GEZIPAI_FAMILY
-    html += navCard("/battery", "batteryConfig", "Battery");
+    html += navCard("/battery", "batteryConfig", "Battery", true);
 #endif
-    html += "</div>";
+    html += "</div></section></div>";
     return html;
 }
 
@@ -1020,20 +1245,20 @@ std::string WifiConfigPortalView_BuildConfigPage(const ExternalRadioConfig *conf
     std::string html = state.home_page
                            ? buildPageWithFormSections(std::string(""))
                            : buildPageWithFormSections(form_sections);
+    const char *active_path = (state.active_path != nullptr && state.active_path[0] != '\0')
+                                  ? state.active_path
+                                  : (state.home_page ? "/" : "");
+    replaceToken(html, "{{SIDEBAR_NAV}}", buildSidebarNav(active_path));
+    replaceToken(html, "{{ACTIVE_PATH}}", active_path);
     replaceToken(html, "{{HOME_CARDS}}",
                  state.home_page ? WifiConfigPortalView_BuildHomeCards() : std::string(""));
-    replaceToken(html, "{{BACK_HOME}}", state.home_page ? std::string("") : std::string(kBackHomeLink));
     replaceToken(html, "{{TITLE}}", state.title);
     replaceToken(html, "{{HEADLINE}}", state.headline);
     replaceToken(html, "{{HEADLINE_KEY}}", state.headline_key);
     replaceToken(html, "{{INTRO}}", state.intro);
     replaceToken(html, "{{INTRO_KEY}}", state.intro_key);
-    replaceToken(html, "{{NETWORK_ACTIVE}}", state.network_active ? "active" : "");
-    replaceToken(html, "{{DEVICE_ACTIVE}}", state.device_active ? "active" : "");
-    replaceToken(html, "{{AUDIO_ACTIVE}}", state.audio_active ? "active" : "");
     replaceToken(html, "{{AP_IP}}", ipToString(nrlWifiApIp()));
     replaceToken(html, "{{STA_IP}}", staIpOrNotConnected(nrlNetworkIp()));
-    replaceToken(html, "{{SSID_OPTIONS}}", "");
     replaceToken(html, "{{WIFI_SSID}}", htmlEscape(config->wifi_ssid));
     replaceToken(html, "{{WIFI_PASSWORD}}", htmlEscape(config->wifi_password));
     replaceToken(html, "{{SERVER_HOST}}", htmlEscape(config->server_host));
@@ -1053,18 +1278,57 @@ std::string WifiConfigPortalView_BuildConfigPage(const ExternalRadioConfig *conf
     return html;
 }
 
+std::string WifiConfigPortalView_BuildSidebarNav(const char *active_path)
+{
+    return buildSidebarNav(active_path);
+}
+
 std::string WifiConfigPortalView_BuildUpdatePage(const char *headline,
                                                  const char *headline_key,
                                                  const char *intro,
                                                  const char *intro_key)
 {
     std::string html = std::string(kWifiUpdatePortalHtmlTemplate);
+    replaceToken(html, "{{SIDEBAR_NAV}}", buildSidebarNav("/update"));
     replaceToken(html, "{{HEADLINE}}", headline);
     replaceToken(html, "{{HEADLINE_KEY}}", headline_key);
     replaceToken(html, "{{INTRO}}", intro);
     replaceToken(html, "{{INTRO_KEY}}", intro_key);
     replaceToken(html, "{{AP_IP}}", ipToString(nrlWifiApIp()));
     replaceToken(html, "{{STA_IP}}", staIpOrNotConnected(nrlNetworkIp()));
+    replaceToken(html, "{{VERSION}}", NRL_FIRMWARE_VERSION);
+    return html;
+}
+
+std::string WifiConfigPortalView_BuildSetupPage(const ExternalRadioConfig *config,
+                                                const WifiConfigPortalScanEntry *scan_entries,
+                                                const size_t scan_count)
+{
+    std::string html = std::string(kWifiSetupPortalHtmlTemplate);
+    std::string list_html;
+    if (scan_count == 0u) {
+        list_html = "<div class=\"hint setup-empty\" data-i18n=\"setupNoScan\">No networks listed yet. Tap Rescan or enter SSID below.</div>";
+    } else {
+        for (size_t i = 0; i < scan_count; ++i) {
+            const std::string escaped = htmlEscape(scan_entries[i].ssid.c_str());
+            const bool selected = (config != nullptr && strcmp(scan_entries[i].ssid.c_str(), config->wifi_ssid) == 0);
+            const char *rssi_cls = (scan_entries[i].rssi >= -65) ? "strong"
+                                   : (scan_entries[i].rssi >= -78 ? "medium" : "weak");
+            list_html += "<button type=\"button\" class=\"setup-wifi-item";
+            if (selected) list_html += " selected";
+            list_html += "\" data-ssid=\"" + escaped + "\"><span class=\"setup-wifi-name\">" + escaped +
+                         "</span><span class=\"rssi-badge " + rssi_cls + " mono\">" +
+                         fromI32(scan_entries[i].rssi) + " dBm</span></button>";
+        }
+    }
+    replaceToken(html, "{{SETUP_WIFI_LIST}}", list_html);
+    replaceToken(html, "{{WIFI_SSID}}", htmlEscape(config != nullptr ? config->wifi_ssid : ""));
+    replaceToken(html, "{{WIFI_PASSWORD}}", htmlEscape(config != nullptr ? config->wifi_password : ""));
+    replaceToken(html, "{{CALLSIGN}}", htmlEscape(config != nullptr ? config->callsign : ""));
+    replaceToken(html, "{{CALLSIGN_SSID}}", fromU32(config != nullptr ? config->callsign_ssid : 0u));
+    replaceToken(html, "{{SERVER_HOST}}", htmlEscape(config != nullptr ? config->server_host : ""));
+    replaceToken(html, "{{SERVER_PORT}}", fromU32(config != nullptr ? config->server_port : 0u));
+    replaceToken(html, "{{AP_IP}}", ipToString(nrlWifiApIp()));
     replaceToken(html, "{{VERSION}}", NRL_FIRMWARE_VERSION);
     return html;
 }

@@ -141,6 +141,8 @@
     daceqA1: 'DACEQ A1 (REG40-43)',
     saveNrl: '保存NRL配置',
     saveItem: '保存',
+    wifiAddOrUpdate: '保存并连接',
+    saveIpConfig: '保存 IP 设置',
     mediaConfig: '媒体/保姆',
     mediaHeadline: '媒体/保姆',
     mediaIntro: '配置播放目标、保姆信标、网络收音机和 SMB 网络共享。',

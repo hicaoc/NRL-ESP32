@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <title>Wi-Fi Setup · NRL-ESP32</title>
+  <script>(function(){var t=localStorage.getItem('nrl_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)t='dark';if(t==='dark')document.documentElement.dataset.theme='dark';})();</script>
+  <link rel="stylesheet" href="/portal.css?v={{VERSION}}-v4">
+</head>
+<body class="setup-body">
+  <main class="setup-shell" id="setup-root">
+    <header class="setup-header">
+      <div class="setup-brand">
+        <span class="brand-mark setup-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+        </span>
+        <div class="setup-brand-text">
+          <h1 data-i18n="setupTitle">Wi-Fi Quick Setup</h1>
+          <p class="sub mono">NRL-ESP32 · v{{VERSION}}</p>
+        </div>
+      </div>
+      <div class="setup-tools">
+        <div id="language-select" class="lang-segmented" role="radiogroup" aria-label="Language">
+          <label><input type="radio" name="lang" value="en"><span>EN</span></label>
+          <label><input type="radio" name="lang" value="zh"><span>中文</span></label>
+        </div>
+        <button type="button" class="icon-only setup-theme-btn" onclick="toggleTheme()" aria-label="Toggle theme">◐</button>
+      </div>
+    </header>
+
+    <div class="setup-status-bar" id="setup-status-bar">
+      <span class="pill warn" id="setup-status-pill"><i class="dot"></i><span id="setup-status-text" data-i18n="statusDisconnected">Offline</span></span>
+      <span class="hint mono setup-status-detail" id="setup-status-detail">AP {{AP_IP}}</span>
+    </div>
+
+    <section class="panel setup-card">
+      <div class="section-head setup-sec-head">
+        <h2 data-i18n="setupStep1">1. Choose a Wi-Fi Network</h2>
+        <button type="button" class="secondary btn-small" id="setup-scan-btn" onclick="setupScanWifi()" data-i18n="setupScanBtn">Rescan</button>
+      </div>
+      <p class="hint setup-hint" id="setup-scan-status" data-i18n="setupTapHint">Tap a nearby Wi-Fi network below, or enter the SSID directly.</p>
+      <div class="setup-wifi-list" id="setup-wifi-list">{{SETUP_WIFI_LIST}}</div>
+    </section>
+
+    <section class="panel setup-card">
+      <div class="section-head setup-sec-head">
+        <h2 data-i18n="setupStep2">2. Enter Password &amp; Connect</h2>
+      </div>
+      <form id="setup-wifi-form" method="post" action="/save_wifi" data-setup-form="1">
+        <div class="setup-field">
+          <label for="setup-ssid" data-i18n="wifiSsid">WiFi SSID</label>
+          <input id="setup-ssid" name="wifi_ssid" type="text" maxlength="32" value="{{WIFI_SSID}}" required autocomplete="off" autocapitalize="none" spellcheck="false" data-i18n-ph="wifiManualPlaceholder" placeholder="Enter SSID manually">
+        </div>
+        <div class="setup-field">
+          <label for="setup-password" data-i18n="wifiPassword">WiFi Password</label>
+          <div class="pwd-wrap">
+            <input id="setup-password" name="wifi_password" type="password" maxlength="64" value="{{WIFI_PASSWORD}}" autocomplete="off" data-i18n-ph="setupPassPlaceholder" placeholder="Leave blank for open Wi-Fi">
+            <button type="button" class="secondary btn-small pwd-toggle" onclick="toggleSetupPassword(this)" aria-label="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+        </div>
+        <button class="setup-submit" id="setup-submit-btn" type="submit" data-i18n="setupConnectBtn">Save &amp; Connect Wi-Fi</button>
+      </form>
+      <div class="setup-result" id="setup-result-box" hidden>
+        <div class="setup-result-msg" id="setup-result-msg"></div>
+        <div class="setup-result-sub mono" id="setup-result-sub"></div>
+        <div class="setup-result-tip" id="setup-result-tip" hidden data-i18n="setupNextDesc">Next: open NRL Config to choose an NRL server and set your callsign &amp; SSID.</div>
+        <div class="setup-result-actions" id="setup-result-actions" hidden>
+          <a class="button btn-small" id="setup-go-nrl" href="/nrl" data-i18n="setupGoNrl">Configure NRL Server &amp; Callsign</a>
+          <a class="button secondary btn-small" id="setup-enter-portal" href="/" data-i18n="setupEnterPortal">Open Management Console</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="setup-next-tip">
+      <div class="setup-next-head">
+        <strong data-i18n="setupNextTitle">3. Next Step After Wi-Fi</strong>
+      </div>
+      <p data-i18n="setupNextDesc">After Wi-Fi connects, please go to NRL Config to select an NRL server and set your Callsign and SSID.</p>
+      <div class="setup-next-cur mono">
+        <span data-i18n="setupCurNrl">Current:</span> {{CALLSIGN}}-{{CALLSIGN_SSID}} &middot; {{SERVER_HOST}}:{{SERVER_PORT}}
+      </div>
+      <a class="setup-next-link" href="/nrl" data-i18n="setupGoNrl">Configure NRL Server &amp; Callsign &rarr;</a>
+    </section>
+
+    <footer class="setup-footer">
+      <a href="/" data-i18n="setupSkipToConsole">Open full management console &rarr;</a>
+    </footer>
+  </main>
+
+  <div id="toast-host" class="toast-host" aria-live="polite"></div>
+  <script src="/portal.js?v={{VERSION}}-v4"></script>
+</body>
+</html>

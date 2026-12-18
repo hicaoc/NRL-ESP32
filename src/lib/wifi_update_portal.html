@@ -2,57 +2,111 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Firmware Update</title>
-  <link rel="stylesheet" href="/update.css?v={{VERSION}}-assets1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Firmware Update · NRL-ESP32</title>
+  <script>(function(){var t=localStorage.getItem('nrl_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)t='dark';if(t==='dark')document.documentElement.dataset.theme='dark';})();</script>
+  <link rel="stylesheet" href="/portal.css?v={{VERSION}}-v3">
+  <link rel="stylesheet" href="/update.css?v={{VERSION}}-v3">
 </head>
 <body>
-  <main class="shell">
-    <div class="topbar">
-      <div>
-        <h1 data-i18n="{{HEADLINE_KEY}}">{{HEADLINE}}</h1>
-        <p class="sub" data-i18n="{{INTRO_KEY}}">{{INTRO}}</p>
+  <div class="app-shell">
+    <aside class="sidebar" id="app-sidebar" aria-label="Navigation">
+      <div class="sidebar-brand">
+        <a class="brand-link" href="/">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/></svg>
+          </span>
+          <span class="brand-text">
+            <strong>NRL-ESP32</strong>
+            <span class="brand-ver mono">v{{VERSION}}</span>
+          </span>
+        </a>
+        <button type="button" class="icon-only mobile-only" id="sidebar-close" aria-label="Close menu">&times;</button>
       </div>
-      <div class="status">
-        <div><span data-i18n="configAp">Config AP</span><strong class="mono">{{AP_IP}}</strong></div>
-        <div><span data-i18n="stationIp">Station IP</span><strong class="mono">{{STA_IP}}</strong></div>
-        <div class="language"><span class="lang-label" data-i18n="language">Language</span><div id="language-select" class="lang-radio"><label><input type="radio" name="lang" value="en">English</label><label><input type="radio" name="lang" value="zh">中文</label></div></div>
+      <nav class="sidebar-nav" id="sidebar-nav">{{SIDEBAR_NAV}}</nav>
+      <div class="sidebar-footer">
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">
+          <span class="theme-icon" aria-hidden="true">◐</span>
+          <span data-i18n="themeToggle">Theme</span>
+        </button>
+        <div id="language-select" class="lang-segmented" role="radiogroup" aria-label="Language">
+          <label><input type="radio" name="lang" value="en"><span>EN</span></label>
+          <label><input type="radio" name="lang" value="zh"><span>中文</span></label>
+        </div>
       </div>
+    </aside>
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+
+    <div class="app-main">
+      <header class="app-header">
+        <div class="header-left">
+          <button type="button" class="icon-only mobile-only" id="sidebar-open" aria-label="Open menu">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <span class="header-brand mobile-only">NRL-ESP32</span>
+          <span class="badge mono"><span data-i18n="firmwareVersion">Firmware version</span> v{{VERSION}}</span>
+        </div>
+        <div class="header-right">
+          <span class="ip-chip mono" title="Config AP"><span data-i18n="configApShort">AP</span> {{AP_IP}}</span>
+          <span class="ip-chip mono" title="Station IP"><span data-i18n="stationIpShort">STA</span> {{STA_IP}}</span>
+          <button type="button" class="icon-only mobile-only" id="theme-toggle-mobile" aria-label="Toggle theme">◐</button>
+        </div>
+      </header>
+
+      <main class="app-content">
+        <div class="page-head">
+          <div>
+            <h1 data-i18n="{{HEADLINE_KEY}}">{{HEADLINE}}</h1>
+            <p class="sub" data-i18n="{{INTRO_KEY}}">{{INTRO}}</p>
+          </div>
+        </div>
+
+        <p class="notice" data-i18n="otaNotice">Select a firmware.bin file from support or from a trusted release. The device will reboot after a successful update.</p>
+
+        <section class="panel">
+          <div class="section-head"><h2 data-i18n="remoteOtaTitle">Remote OTA</h2></div>
+          <p class="notice" data-i18n="remoteOtaIntro">The device periodically reports its board, firmware, NRL callsign and SSID to the OTA server. HTTP is intended only for a trusted LAN; HTTPS is recommended otherwise.</p>
+          <form id="remote-ota-config">
+            <div class="grid">
+              <div><label><span data-i18n="otaServerUrl">OTA server URL (HTTP/HTTPS)</span><input id="ota-server-url" name="server_url" type="url" placeholder="http://192.168.1.10:8080" maxlength="191"></label></div>
+              <div><label><span data-i18n="deviceAccessToken">Device access token (optional)</span><input id="ota-device-token" name="device_token" type="password" maxlength="95" autocomplete="new-password"></label></div>
+            </div>
+            <div class="actions"><button type="submit" data-i18n="saveOtaServer">Save OTA server</button><button id="ota-check" class="secondary" type="button" data-i18n="checkReleases">Check releases</button></div>
+          </form>
+          <p id="remote-ota-status" class="prog-status" data-i18n="remoteNotConfigured">Not configured</p>
+          <div id="remote-ota-progress" class="prog-wrap" hidden>
+            <div class="prog-bar"><div id="remote-ota-bar"></div></div>
+          </div>
+          <div class="install-row">
+            <label><span data-i18n="availableVersions">Available versions</span><select id="ota-release-list"><option value="" data-i18n="checkReleasesFirst">Check releases first</option></select></label>
+            <button id="ota-install" type="button" data-i18n="installSelectedVersion">Install selected version</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head"><h2 data-i18n="otaTitle">WiFi Firmware Update</h2></div>
+          <form id="ota-form" enctype="multipart/form-data">
+            <label class="file-drop">
+              <input id="ota-file" type="file" name="firmware" accept=".bin,application/octet-stream" required>
+            </label>
+            <div class="actions"><button id="ota-submit" type="submit" data-i18n="uploadFirmware">Upload firmware</button></div>
+            <div id="ota-progress" class="prog-wrap" hidden>
+              <div class="prog-bar"><div id="ota-bar"></div></div>
+              <p id="ota-status" class="prog-status"></p>
+            </div>
+          </form>
+        </section>
+      </main>
     </div>
 
-    <p class="back-home"><a href="/" data-i18n="backHome">&larr; Back to home</a></p>
-
-    <p class="notice"><span data-i18n="firmwareVersion">Firmware version</span> {{VERSION}}</p>
-    <p class="notice" data-i18n="otaNotice">Select a firmware.bin file from support or from a trusted release. The device will reboot after a successful update.</p>
-
-    <section class="panel">
-      <h2 data-i18n="remoteOtaTitle">Remote OTA</h2>
-      <p class="notice" data-i18n="remoteOtaIntro">The device periodically reports its board, firmware, NRL callsign and SSID to the OTA server. HTTP is intended only for a trusted LAN; HTTPS is recommended otherwise.</p>
-      <form id="remote-ota-config">
-        <label><span data-i18n="otaServerUrl">OTA server URL (HTTP/HTTPS)</span><input id="ota-server-url" name="server_url" type="url" placeholder="http://192.168.1.10:8080" maxlength="191"></label>
-        <label><span data-i18n="deviceAccessToken">Device access token (optional)</span><input id="ota-device-token" name="device_token" type="password" maxlength="95" autocomplete="new-password"></label>
-        <div class="actions"><button type="submit" data-i18n="saveOtaServer">Save OTA server</button><button id="ota-check" type="button" data-i18n="checkReleases">Check releases</button></div>
-      </form>
-      <p id="remote-ota-status" class="prog-status" data-i18n="remoteNotConfigured">Not configured</p>
-      <div id="remote-ota-progress" class="prog-wrap" hidden>
-        <div class="prog-bar"><div id="remote-ota-bar"></div></div>
-      </div>
-      <label><span data-i18n="availableVersions">Available versions</span><select id="ota-release-list"><option value="" data-i18n="checkReleasesFirst">Check releases first</option></select></label>
-      <div class="actions"><button id="ota-install" type="button" data-i18n="installSelectedVersion">Install selected version</button></div>
-    </section>
-
-    <section class="panel">
-      <h2 data-i18n="otaTitle">WiFi Firmware Update</h2>
-      <form id="ota-form" enctype="multipart/form-data">
-        <input id="ota-file" type="file" name="firmware" accept=".bin,application/octet-stream" required>
-        <div class="actions"><button id="ota-submit" type="submit" data-i18n="uploadFirmware">Upload firmware</button></div>
-        <div id="ota-progress" class="prog-wrap" hidden>
-          <div class="prog-bar"><div id="ota-bar"></div></div>
-          <p id="ota-status" class="prog-status"></p>
-        </div>
-      </form>
-    </section>
-  </main>
-  <script src="/update.js?v={{VERSION}}-assets1"></script>
+    <nav class="bottom-nav" aria-label="Quick navigation">
+      <a href="/"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span data-i18n="navDashboard">Overview</span></a>
+      <a href="/wifi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg><span data-i18n="navWifi">Wi-Fi</span></a>
+      <a href="/nrl"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/></svg><span data-i18n="navNrl">NRL</span></a>
+      <a href="/audio"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span data-i18n="navAudio">Audio</span></a>
+      <button type="button" id="bottom-more" aria-label="More"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg><span data-i18n="navMore">More</span></button>
+    </nav>
+  </div>
+  <script src="/update.js?v={{VERSION}}-v3"></script>
 </body>
 </html>

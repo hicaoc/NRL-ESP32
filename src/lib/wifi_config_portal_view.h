@@ -26,6 +26,7 @@ struct WifiConfigPortalPageState {
     bool aprs_active;
     bool signaling_active;
     bool home_page;
+    const char *active_path;
     std::string footer;
 };
 
@@ -50,9 +51,13 @@ std::string WifiConfigPortalView_BuildHomeCards(void);
 std::string WifiConfigPortalView_BuildConfigPage(const ExternalRadioConfig *config,
                                                  const WifiConfigPortalPageState &state,
                                                  const std::string &form_sections);
+std::string WifiConfigPortalView_BuildSidebarNav(const char *active_path);
 std::string WifiConfigPortalView_BuildUpdatePage(const char *headline,
                                                  const char *headline_key,
                                                  const char *intro,
                                                  const char *intro_key);
+std::string WifiConfigPortalView_BuildSetupPage(const ExternalRadioConfig *config,
+                                                const WifiConfigPortalScanEntry *scan_entries,
+                                                size_t scan_count);
 
 #endif
