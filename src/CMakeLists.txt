@@ -198,6 +198,8 @@ if(NOT IDF_TARGET STREQUAL "esp32s31")
     list(APPEND app_priv_requires h2zero__esp-nimble-cpp)
 endif()
 if(NOT NRL_BOARD_ID STREQUAL "NRL_BOARD_S31_FUNCTION_COREBOARD" AND
+   NOT NRL_BOARD_ID STREQUAL "NRL_BOARD_BH4TDV" AND
+   NOT NRL_BOARD_ID STREQUAL "NRL_BOARD_BH4TDV_2900W" AND
    EXISTS "${CMAKE_CURRENT_LIST_DIR}/../components/lvgl/lvgl.h")
     list(APPEND app_priv_requires lvgl)
 endif()
@@ -258,15 +260,36 @@ idf_component_register(
     WHOLE_ARCHIVE
 )
 
-# mDNS runs infrequent discovery traffic; optimize only this component for size.
-if(TARGET __idf_espressif__mdns)
-    target_compile_options(__idf_espressif__mdns PRIVATE -Os)
-endif()
-# Korvo's 7 MiB app slot is nearly full. LVGL is not on the voice real-time
-# path, so size-optimize it only on this board instead of changing OTA layouts.
-if(NRL_BOARD_ID STREQUAL "NRL_BOARD_S31_KORVO" AND TARGET __idf_lvgl)
+# Size-optimize non-realtime control-plane / network / portal components so
+# tight OTA app slots (s31_korvo, esp_mosaico, bh4tdv_rf) keep healthy headroom
+# while real-time audio/DSP/display render paths remain at -O2.
+foreach(nrl_size_opt_target IN ITEMS
+        __idf_espressif__mdns
+        __idf_espressif__libsodium
+        __idf_sahlberg__libsmb2
+        __idf_esp_http_server
+        __idf_esp_http_client
+        __idf_espressif__mqtt)
+    if(TARGET ${nrl_size_opt_target})
+        target_compile_options(${nrl_size_opt_target} PRIVATE -Os)
+    endif()
+endforeach()
+# Size-optimize LVGL on tight display boards (not on the real-time voice path).
+if((NRL_BOARD_ID STREQUAL "NRL_BOARD_S31_KORVO" OR
+    NRL_BOARD_ID STREQUAL "NRL_BOARD_ESP_MOSAICO" OR
+    NRL_BOARD_ID STREQUAL "NRL_BOARD_BH4TDV_RF") AND TARGET __idf_lvgl)
     target_compile_options(__idf_lvgl PRIVATE -Os)
 endif()
+# Size-optimize heavy control-plane / web portal sources inside src/.
+set_source_files_properties(
+    lib/wifi_config_portal.cpp
+    lib/wifi_config_portal_view.cpp
+    lib/nrl_at_commands.cpp
+    services/ota_service.cpp
+    services/fmo_activate.cpp
+    services/fmo_cert_store.cpp
+    PROPERTIES COMPILE_OPTIONS "-Os"
+)
 
 # Vendored APRS sources retain upstream warning patterns.
 set_source_files_properties(

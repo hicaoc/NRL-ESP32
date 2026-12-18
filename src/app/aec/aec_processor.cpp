@@ -12,7 +12,9 @@
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <atomic>
 #include <model_path.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,10 +54,18 @@ void *s_out_user = nullptr;
 
 TaskHandle_t s_fetch_task = nullptr;
 volatile bool s_fetch_task_exited = false;
-volatile bool s_running = false;
-bool s_ready = false;
-bool s_has_reference = false;
-bool s_has_ai_noise = false;
+std::atomic<bool> s_running{false};
+std::atomic<bool> s_ready{false};
+std::atomic<bool> s_has_reference{false};
+std::atomic<bool> s_has_ai_noise{false};
+StaticSemaphore_t s_feed_mutex_buf;
+SemaphoreHandle_t s_feed_mutex = nullptr;
+SemaphoreHandle_t ensure_feed_mutex(void) {
+    if (s_feed_mutex == nullptr) {
+        s_feed_mutex = xSemaphoreCreateMutexStatic(&s_feed_mutex_buf);
+    }
+    return s_feed_mutex;
+}
 volatile bool s_runtime_aec_enabled = false;
 volatile bool s_runtime_ai_noise_enabled = false;
 srmodel_list_t *s_models = nullptr;
@@ -175,7 +185,12 @@ static bool afe_create_pipeline(bool enable_aec, bool enable_ai_noise) {
 
     s_feed_cap = static_cast<size_t>(s_feed_chunk) + 256u;
     s_feed_buf = static_cast<int16_t *>(
-        malloc(s_feed_cap * s_feed_channels * sizeof(int16_t)));
+        heap_caps_malloc(s_feed_cap * s_feed_channels * sizeof(int16_t),
+                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (s_feed_buf == nullptr) {
+        s_feed_buf = static_cast<int16_t *>(
+            malloc(s_feed_cap * s_feed_channels * sizeof(int16_t)));
+    }
     if (s_feed_buf == nullptr) {
         ESP_LOGE(TAG, "feed buffer alloc failed");
         s_iface->destroy(s_afe);
@@ -200,7 +215,11 @@ static bool afe_create_pipeline(bool enable_aec, bool enable_ai_noise) {
         esp_ae_rate_cvt_get_max_out_sample_num(s_rate_cvt, 2048u,
                                                &s_down_buf_cap) != ESP_AE_ERR_OK) {
         ESP_LOGE(TAG, "rate converter init failed");
-        free(s_feed_buf);
+        if (s_rate_cvt != nullptr) {
+            esp_ae_rate_cvt_close(s_rate_cvt);
+            s_rate_cvt = nullptr;
+        }
+        heap_caps_free(s_feed_buf);
         s_feed_buf = nullptr;
         s_iface->destroy(s_afe);
         s_afe = nullptr;
@@ -255,12 +274,16 @@ static bool afe_create_pipeline(bool enable_aec, bool enable_ai_noise) {
 // feeding silence directly (bypassing our gated AEC_SubmitCapture); it sees
 // s_running=false on the next iteration and exits cleanly.
 static void afe_destroy_pipeline(void) {
-    if (!s_ready) {
+    SemaphoreHandle_t mtx = ensure_feed_mutex();
+    const bool locked = (mtx != nullptr) && (xSemaphoreTake(mtx, portMAX_DELAY) == pdTRUE);
+    if (!s_ready.load(std::memory_order_acquire)) {
+        if (locked) xSemaphoreGive(mtx);
         return;
     }
-    // Stop accepting new submits and signal the fetch task to wind down.
-    s_ready = false;
-    s_running = false;
+    // Stop accepting new submits while holding s_feed_mutex so no concurrent
+    // AEC_SubmitCapture() can touch s_feed_buf or s_afe during teardown.
+    s_ready.store(false, std::memory_order_release);
+    s_running.store(false, std::memory_order_release);
 
     // Feed a few silent frames straight into esp-sr so fetch() returns,
     // the loop sees s_running=false, and the task parks for owner deletion. Without
@@ -308,6 +331,7 @@ static void afe_destroy_pipeline(void) {
     s_has_ai_noise = false;
     s_runtime_aec_enabled = false;
     s_runtime_ai_noise_enabled = false;
+    if (locked) xSemaphoreGive(mtx);
 }
 
 bool AEC_Init(const bool enable_aec, const bool enable_ai_noise) {
@@ -402,13 +426,22 @@ void AEC_SetOutputCallback(AEC_OutputCallback callback, void *user_data) {
 void AEC_SubmitCapture(const int16_t *mic_16k,
                        const int16_t *ref_16k,
                        size_t sample_count) {
-    if (!s_ready || mic_16k == nullptr || sample_count == 0) {
+    if (!s_ready.load(std::memory_order_acquire) || mic_16k == nullptr || sample_count == 0) {
+        return;
+    }
+    SemaphoreHandle_t mtx = ensure_feed_mutex();
+    if (mtx != nullptr && xSemaphoreTake(mtx, pdMS_TO_TICKS(10)) != pdTRUE) {
+        return;
+    }
+    if (!s_ready.load(std::memory_order_acquire) || s_feed_buf == nullptr || s_afe == nullptr) {
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return;
     }
 
     if (s_feed_fill + sample_count > s_feed_cap) {
         // Overflow guard: drop to resync rather than corrupt memory.
         s_feed_fill = 0;
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return;
     }
 
@@ -436,6 +469,7 @@ void AEC_SubmitCapture(const int16_t *mic_16k,
         }
         s_feed_fill = remain;
     }
+    if (mtx != nullptr) xSemaphoreGive(mtx);
 }
 
 #else // !NRL_ENABLE_AUDIO_AFE

@@ -122,6 +122,7 @@ esp_gmf_err_t _smb_close(esp_gmf_io_handle_t handle)
 
 esp_gmf_err_t _smb_delete(esp_gmf_obj_handle_t handle)
 {
+    (void)_smb_close(reinterpret_cast<esp_gmf_io_handle_t>(handle));
     void *cfg = OBJ_GET_CFG(handle);
     if (cfg != nullptr) {
         esp_gmf_oal_free(cfg);

@@ -7,6 +7,9 @@
 #include "audio_passthrough.h"
 #endif
 
+#include <freertos/FreeRTOS.h>
+#include <freertos/portmacro.h>
+#include <atomic>
 #include <math.h>
 #include <stdint.h>
 
@@ -25,24 +28,33 @@ constexpr float kSilenceDb = -100.0f;
 // which sits +3.0103 dB above square-wave-referenced RMS (RMS / 32768).
 constexpr float kAes17OffsetDb = 3.0103f;
 // Sliding 2.0 s peak-hold window (20 buckets x 100 ms) so short speech peaks
-// and clipping transients are reliably visible on the 1 Hz web level readout.
+// and clipping transients are reliably visible on the web level readout.
 constexpr unsigned kPeakHoldBuckets = 20U;
 constexpr unsigned kPeakFramesPerBucket = 10U;
+// Fast-attack, ballistic-release (~36 dB/s) AES17 meter envelope so brief
+// speech syllables are never missed between web meter polls while still
+// tracking live voice modulation smoothly.
+constexpr float kMeterReleaseDbPerFrame = 0.36f;
 
+portMUX_TYPE s_vox_lock = portMUX_INITIALIZER_UNLOCKED;
 bool s_enabled = false;
 int s_open_db = -40;
 int s_close_db = -48;
 unsigned s_attack_frames = 3U;
 unsigned s_hang_frames = 60U;
+bool s_reset_pending = false;
 unsigned s_open_run = 0U;
 unsigned s_quiet_run = 0U;
-bool s_tx_active = false;
-float s_level_db = kSilenceDb;
-float s_aes17_db = kSilenceDb;
-float s_peak_db = kSilenceDb;
+std::atomic<bool> s_tx_active{false};
+std::atomic<float> s_level_db{kSilenceDb};
+std::atomic<float> s_aes17_db{kSilenceDb};
+std::atomic<float> s_meter_aes17_db{kSilenceDb};
+float s_meter_env_db = kSilenceDb;
+std::atomic<int32_t> s_held_peak{0};
 int32_t s_peak_buckets[kPeakHoldBuckets] = {};
 unsigned s_peak_bucket_idx = 0U;
 unsigned s_peak_bucket_frames = 0U;
+constexpr float kFullScaleDbOffset = 90.3089987f; // 20 * log10(32768)
 
 #if NRL_BOARD == NRL_BOARD_BH4TDV || NRL_BOARD == NRL_BOARD_BH4TDV_2900W
 // On the BH4TDV radio-interface boards the mic input is the connected radio's
@@ -73,22 +85,22 @@ int clampInt(const int value, const int lo, const int hi)
 extern "C" void VOX_Configure(const bool enabled, const int open_db, const int close_db,
                               const uint16_t attack_ms, const uint16_t hang_ms)
 {
+    const int clamped_open = clampInt(open_db, kMinOpenDb, kMaxOpenDb);
+    int clamped_close = clampInt(close_db, kMinCloseDb, kMaxCloseDb);
+    if (clamped_close > clamped_open - 2) {
+        clamped_close = clamped_open - 2;
+    }
+    const unsigned attack_f = static_cast<unsigned>(clampInt(attack_ms, 0, kMaxAttackMs)) / kFrameMs;
+    const unsigned hang_f = static_cast<unsigned>(clampInt(hang_ms, kMinHangMs, kMaxHangMs)) / kFrameMs;
+    portENTER_CRITICAL(&s_vox_lock);
     s_enabled = enabled;
-    s_open_db = clampInt(open_db, kMinOpenDb, kMaxOpenDb);
-    s_close_db = clampInt(close_db, kMinCloseDb, kMaxCloseDb);
-    if (s_close_db > s_open_db - 2) {
-        s_close_db = s_open_db - 2;
-    }
-    s_attack_frames = clampInt(attack_ms, 0, kMaxAttackMs) / kFrameMs;
-    s_hang_frames = clampInt(hang_ms, kMinHangMs, kMaxHangMs) / kFrameMs;
-    s_open_run = 0U;
-    s_quiet_run = 0U;
-    for (unsigned i = 0U; i < kPeakHoldBuckets; ++i) {
-        s_peak_buckets[i] = 0;
-    }
-    s_peak_bucket_idx = 0U;
-    s_peak_bucket_frames = 0U;
-    s_peak_db = kSilenceDb;
+    s_open_db = clamped_open;
+    s_close_db = clamped_close;
+    s_attack_frames = attack_f;
+    s_hang_frames = hang_f;
+    s_reset_pending = true;
+    portEXIT_CRITICAL(&s_vox_lock);
+    s_held_peak.store(0, std::memory_order_relaxed);
 }
 
 extern "C" void VOX_ProcessFrame(const int16_t *samples, const size_t count)
@@ -107,14 +119,53 @@ extern "C" void VOX_ProcessFrame(const int16_t *samples, const size_t count)
             frame_peak = mag;
         }
     }
-    const double rms = sqrt(static_cast<double>(sum_sq) / static_cast<double>(count));
-    if (rms > 0.0) {
-        s_level_db = 20.0f * log10f(static_cast<float>(rms / 32768.0));
-        s_aes17_db = s_level_db + kAes17OffsetDb;
-    } else {
-        s_level_db = kSilenceDb;
-        s_aes17_db = kSilenceDb;
+    portENTER_CRITICAL(&s_vox_lock);
+    const bool cfg_enabled = s_enabled;
+    const int cfg_open_db = s_open_db;
+    const int cfg_close_db = s_close_db;
+    const unsigned cfg_attack_frames = s_attack_frames;
+    const unsigned cfg_hang_frames = s_hang_frames;
+    const bool do_reset = s_reset_pending;
+    s_reset_pending = false;
+    portEXIT_CRITICAL(&s_vox_lock);
+
+    if (do_reset) {
+        s_open_run = 0U;
+        s_quiet_run = 0U;
+        for (unsigned i = 0U; i < kPeakHoldBuckets; ++i) {
+            s_peak_buckets[i] = 0;
+        }
+        s_peak_bucket_idx = 0U;
+        s_peak_bucket_frames = 0U;
+        s_meter_env_db = kSilenceDb;
+        s_meter_aes17_db.store(kSilenceDb, std::memory_order_relaxed);
     }
+
+    float level_db = kSilenceDb;
+    float aes17_db = kSilenceDb;
+    if (sum_sq > 0) {
+        const float mean_sq = static_cast<float>(sum_sq) / static_cast<float>(count);
+        level_db = 10.0f * log10f(mean_sq) - kFullScaleDbOffset;
+        aes17_db = level_db + kAes17OffsetDb;
+        s_level_db.store(level_db, std::memory_order_relaxed);
+        s_aes17_db.store(aes17_db, std::memory_order_relaxed);
+    } else {
+        s_level_db.store(kSilenceDb, std::memory_order_relaxed);
+        s_aes17_db.store(kSilenceDb, std::memory_order_relaxed);
+    }
+    // Instant attack on rising speech peaks, smooth ballistic release when falling.
+    if (aes17_db >= s_meter_env_db) {
+        s_meter_env_db = aes17_db;
+    } else {
+        s_meter_env_db -= kMeterReleaseDbPerFrame;
+        if (s_meter_env_db < aes17_db) {
+            s_meter_env_db = aes17_db;
+        }
+        if (s_meter_env_db < kSilenceDb) {
+            s_meter_env_db = kSilenceDb;
+        }
+    }
+    s_meter_aes17_db.store(s_meter_env_db, std::memory_order_relaxed);
     if (s_peak_bucket_frames == 0U || frame_peak > s_peak_buckets[s_peak_bucket_idx]) {
         s_peak_buckets[s_peak_bucket_idx] = frame_peak;
     }
@@ -129,11 +180,9 @@ extern "C" void VOX_ProcessFrame(const int16_t *samples, const size_t count)
             held_peak = s_peak_buckets[i];
         }
     }
-    s_peak_db = (held_peak > 0)
-                    ? 20.0f * log10f(static_cast<float>(static_cast<double>(held_peak) / 32768.0))
-                    : kSilenceDb;
+    s_held_peak.store(held_peak, std::memory_order_relaxed);
 
-    if (!s_enabled ||
+    if (!cfg_enabled ||
 #if defined(NRL_PIN_LOOP_TEST_BUTTON) && NRL_PIN_LOOP_TEST_BUTTON >= 0
         // The loopback self-test must never key the radio: treat VOX as
         // disabled while the LOOP button holds the local mic->DAC loop open,
@@ -143,18 +192,18 @@ extern "C" void VOX_ProcessFrame(const int16_t *samples, const size_t count)
         false) {
         s_open_run = 0U;
         s_quiet_run = 0U;
-        if (s_tx_active) {
-            s_tx_active = false;
+        if (s_tx_active.load(std::memory_order_relaxed)) {
+            s_tx_active.store(false, std::memory_order_relaxed);
             voxSetRadioPtt(false);
         }
         return;
     }
 
-    if (!s_tx_active) {
-        if (s_level_db >= static_cast<float>(s_open_db)) {
+    if (!s_tx_active.load(std::memory_order_relaxed)) {
+        if (level_db >= static_cast<float>(cfg_open_db)) {
             ++s_open_run;
-            if (s_open_run >= s_attack_frames) {
-                s_tx_active = true;
+            if (s_open_run >= cfg_attack_frames) {
+                s_tx_active.store(true, std::memory_order_relaxed);
                 s_open_run = 0U;
                 s_quiet_run = 0U;
                 voxSetRadioPtt(true);
@@ -163,10 +212,10 @@ extern "C" void VOX_ProcessFrame(const int16_t *samples, const size_t count)
             s_open_run = 0U;
         }
     } else {
-        if (s_level_db < static_cast<float>(s_close_db)) {
+        if (level_db < static_cast<float>(cfg_close_db)) {
             ++s_quiet_run;
-            if (s_quiet_run >= s_hang_frames) {
-                s_tx_active = false;
+            if (s_quiet_run >= cfg_hang_frames) {
+                s_tx_active.store(false, std::memory_order_relaxed);
                 s_quiet_run = 0U;
                 voxSetRadioPtt(false);
             }
@@ -178,20 +227,27 @@ extern "C" void VOX_ProcessFrame(const int16_t *samples, const size_t count)
 
 extern "C" bool VOX_IsActive(void)
 {
-    return s_tx_active;
+    return s_tx_active.load(std::memory_order_relaxed);
 }
 
 extern "C" float VOX_CurrentLevelDb(void)
 {
-    return s_level_db;
+    return s_level_db.load(std::memory_order_relaxed);
 }
 
 extern "C" float VOX_CurrentAes17Db(void)
 {
-    return s_aes17_db;
+    return s_aes17_db.load(std::memory_order_relaxed);
+}
+
+extern "C" float VOX_CurrentMeterAes17Db(void)
+{
+    return s_meter_aes17_db.load(std::memory_order_relaxed);
 }
 
 extern "C" float VOX_CurrentPeakDb(void)
 {
-    return s_peak_db;
+    const int32_t peak = s_held_peak.load(std::memory_order_relaxed);
+    return (peak > 0) ? (20.0f * log10f(static_cast<float>(peak) * (1.0f / 32768.0f)))
+                      : kSilenceDb;
 }

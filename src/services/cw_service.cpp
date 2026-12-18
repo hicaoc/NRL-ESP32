@@ -400,8 +400,7 @@ void worker(void *)
             }
             play = s_play_pending;
             s_play_pending = '\0';
-            save = s_save_pending;
-            s_save_pending = false;
+            (void)save;
             portEXIT_CRITICAL(&s_lock);
             // RX practice prompt/replay: sound out one letter on the same
             // tone path as keyed elements.
@@ -414,7 +413,8 @@ void worker(void *)
                     }
                 }
             }
-            if (save) saveKoch();
+            // NVS writes are deferred to CW_SERVICE_PollPersist() on an internal-stack task
+            // because cw_tx runs on a PSRAM stack on BI4UMD-family boards.
             continue;
         }
         if (command.type == CommandType::ToneStart) {
@@ -600,8 +600,26 @@ void CW_SERVICE_Init(void)
         xTaskCreate(worker, "cw_tx", kTxTaskStackBytes, nullptr, 5u, &s_task) != pdPASS) {
         ESP_LOGE(TAG, "CW transmit worker unavailable");
         s_task = nullptr;
+        if (s_queue != nullptr) {
+            vQueueDelete(s_queue);
+            s_queue = nullptr;
+        }
     }
 #endif
+}
+
+void CW_SERVICE_PollPersist(void)
+{
+    bool should_save = false;
+    portENTER_CRITICAL(&s_lock);
+    if (s_save_pending) {
+        s_save_pending = false;
+        should_save = true;
+    }
+    portEXIT_CRITICAL(&s_lock);
+    if (should_save) {
+        saveKoch();
+    }
 }
 
 void CW_SERVICE_RecordReceived(const CwSource, const char character,

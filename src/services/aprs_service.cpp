@@ -16,6 +16,7 @@
 #include "lib/nrl_version.h"
 #include "lib/nrl_audio_bridge.h"
 #include "lib/nrl_psram.h"
+#include "lib/nrl_net_compat.h"
 #include "lib/nrl_wifi.h"
 #include "services/config_notify.h"
 
@@ -349,8 +350,24 @@ void defaultConfig(AprsConfig &cfg)
     cfg.comment[0] = '\0';
 }
 
+int s_batch_depth = 0;
+bool s_batch_dirty = false;
+StaticSemaphore_t s_raw_mutex_buf;
+SemaphoreHandle_t s_raw_mutex = nullptr;
+SemaphoreHandle_t ensureRawMutex()
+{
+    if (s_raw_mutex == nullptr) {
+        s_raw_mutex = xSemaphoreCreateMutexStatic(&s_raw_mutex_buf);
+    }
+    return s_raw_mutex;
+}
+
 void persistConfig()
 {
+    if (s_batch_depth > 0) {
+        s_batch_dirty = true;
+        return;
+    }
     PersistBlob blob = {};
     blob.magic = kPersistMagic;
     blob.version = kPersistVersion;
@@ -780,17 +797,26 @@ void applyGpsPowerState()
 
 bool ownPosition(double *lat, double *lon, double *alt_m)
 {
+    portENTER_CRITICAL(&s_gps_mux);
     const bool fresh = s_gps_fix && (nowMs() - s_gps_last_fix_ms) < kGpsFixFreshMs;
+    const double gps_lat = s_gps_lat;
+    const double gps_lon = s_gps_lon;
+    const double gps_alt = s_gps_alt_m;
+    portEXIT_CRITICAL(&s_gps_mux);
     if (fresh) {
-        *lat = s_gps_lat;
-        *lon = s_gps_lon;
+        *lat = gps_lat;
+        *lon = gps_lon;
         if (alt_m != nullptr) {
-            *alt_m = s_gps_alt_m;
+            *alt_m = gps_alt;
         }
         return true;
     }
-    *lat = (double)s_cfg.default_lat_e6 / 1e6;
-    *lon = (double)s_cfg.default_lon_e6 / 1e6;
+    lockCfg();
+    const int32_t def_lat = s_cfg.default_lat_e6;
+    const int32_t def_lon = s_cfg.default_lon_e6;
+    unlockCfg();
+    *lat = (double)def_lat / 1e6;
+    *lon = (double)def_lon / 1e6;
     if (alt_m != nullptr) {
         *alt_m = 0.0;
     }
@@ -1102,13 +1128,13 @@ void isDisconnect()
 
 void isSendLine(const char *line)
 {
-    if (s_is_socket < 0) {
+    if (s_is_socket < 0 || line == nullptr) {
         return;
     }
-    char buf[1024];
+    char buf[kRawLineMax + 3u];
     const int n = snprintf(buf, sizeof(buf), "%s\r\n", line);
-    if (n > 0) {
-        if (send(s_is_socket, buf, (size_t)n, 0) < 0) {
+    if (n > 0 && static_cast<size_t>(n) < sizeof(buf)) {
+        if (send(s_is_socket, buf, static_cast<size_t>(n), 0) < 0) {
             ESP_LOGW(TAG, "APRS-IS send failed, reconnecting");
             isDisconnect();
         }
@@ -1958,7 +1984,7 @@ void aprsTask(void *)
         }
 
         if (net) {
-            if (s_is_socket < 0 && wifiIsConnected()) {
+            if (s_is_socket < 0 && nrlNetworkConnected()) {
                 isTryConnect();
             }
             isPoll();
@@ -2043,10 +2069,19 @@ void aprsTask(void *)
             sendMessage();
         }
         if (s_raw_pending) {
-            s_raw_pending = false;
+            NRL_PSRAM_BSS static char line_copy[kRawLineMax + 1u];
+            bool have_line = false;
+            SemaphoreHandle_t rmtx = ensureRawMutex();
+            if (rmtx != nullptr) xSemaphoreTake(rmtx, portMAX_DELAY);
+            if (s_raw_pending) {
+                memcpy(line_copy, s_raw_line, sizeof(line_copy));
+                s_raw_pending = false;
+                have_line = true;
+            }
+            if (rmtx != nullptr) xSemaphoreGive(rmtx);
             // Queued by APRS_SERVICE_SendRawLine (FMO STATION broadcast).
-            if (s_is_socket >= 0 && s_is_logged_in) {
-                isSendLine(s_raw_line);
+            if (have_line && s_is_socket >= 0 && s_is_logged_in) {
+                isSendLine(line_copy);
                 s_tx_count++;
             }
         }
@@ -2515,16 +2550,47 @@ extern "C" bool APRS_SERVICE_IsNetVerified(void)
 
 extern "C" bool APRS_SERVICE_SendRawLine(const char *line)
 {
-    if (line == nullptr || s_is_socket < 0 || !s_is_logged_in || s_raw_pending) {
+    if (line == nullptr || s_is_socket < 0 || !s_is_logged_in) {
         return false;
     }
     const size_t len = strlen(line);
     if (len == 0u || len > kRawLineMax) {
         return false;
     }
+    SemaphoreHandle_t rmtx = ensureRawMutex();
+    if (rmtx != nullptr) xSemaphoreTake(rmtx, portMAX_DELAY);
+    if (s_raw_pending) {
+        if (rmtx != nullptr) xSemaphoreGive(rmtx);
+        return false;
+    }
     memcpy(s_raw_line, line, len + 1u);
     s_raw_pending = true;
+    if (rmtx != nullptr) xSemaphoreGive(rmtx);
     return true;
+}
+
+extern "C" void APRS_SERVICE_BeginBatch(void)
+{
+    lockCfg();
+    ++s_batch_depth;
+    unlockCfg();
+}
+
+extern "C" void APRS_SERVICE_EndBatch(void)
+{
+    lockCfg();
+    bool flush = false;
+    if (s_batch_depth > 0) {
+        --s_batch_depth;
+        if (s_batch_depth == 0 && s_batch_dirty) {
+            s_batch_dirty = false;
+            flush = true;
+        }
+    }
+    if (flush) {
+        persistConfig();
+    }
+    unlockCfg();
 }
 
 extern "C" uint32_t APRS_SERVICE_GetRxCount(void) { return s_rx_count; }

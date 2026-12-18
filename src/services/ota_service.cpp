@@ -84,8 +84,8 @@ NRL_PSRAM_BSS NrlOtaRelease s_manifest_releases[NRL_OTA_RELEASE_MAX];
 // internal RAM: flash writes can disable the cache, so a
 // PSRAM-backed task stack is not safe here.
 TaskHandle_t s_ota_task = nullptr;
-portMUX_TYPE s_task_lock = portMUX_INITIALIZER_UNLOCKED;
-esp_timer_handle_t s_spawn_timer = nullptr;
+StackType_t s_ota_stack[kOtaTaskStackBytes / sizeof(StackType_t)];
+StaticTask_t s_ota_tcb;
 uint32_t s_boot_ms = 0;
 
 uint32_t nowMs()
@@ -481,27 +481,10 @@ bool otaWorkPending()
     return pending;
 }
 
-void otaSpawnTimerCb(void *)
+void wakeOtaTask()
 {
-    taskENTER_CRITICAL(&s_task_lock);
-    const bool running = s_ota_task != nullptr;
-    taskEXIT_CRITICAL(&s_task_lock);
-    if (running || !otaWorkPending()) return;
-    // Static internal stack: the task writes flash during an update, so its
-    // stack must stay in internal RAM -- and the heap's largest free block in
-    // steady state (~8 KB, fragmented) is far below 16 KB, so the old
-    // xTaskCreate + 24 KB-largest-block guard never fired and the release
-    // check silently never ran. A compile-time stack costs .bss but always
-    // spawns. The task self-deletes when idle and is recreated on demand.
-    static StackType_t s_ota_stack[kOtaTaskStackBytes / sizeof(StackType_t)];
-    static StaticTask_t s_ota_tcb;
-    const TaskHandle_t created =
-        xTaskCreateStatic(otaTask, "nrl_ota", kOtaTaskStackBytes, nullptr, 3,
-                          s_ota_stack, &s_ota_tcb);
-    if (created != nullptr) {
-        taskENTER_CRITICAL(&s_task_lock);
-        s_ota_task = created;
-        taskEXIT_CRITICAL(&s_task_lock);
+    if (s_ota_task != nullptr) {
+        xTaskNotifyGive(s_ota_task);
     }
 }
 
@@ -585,15 +568,11 @@ void otaTask(void *)
         xSemaphoreTake(s_ota.lock, portMAX_DELAY);
         s_ota.status.updating = false;
         xSemaphoreGive(s_ota.lock);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        if (!otaWorkPending()) {
-            break;  // return the 16 KB stack; the spawn timer re-creates us
-        }
+        // Sleep until woken by an explicit request or periodic 2 s check.
+        // Keeping the static task persistent eliminates the TCB/stack reuse
+        // race with vTaskDelete while using the exact same static .bss stack.
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(otaWorkPending() ? 1000u : 2000u));
     }
-    taskENTER_CRITICAL(&s_task_lock);
-    s_ota_task = nullptr;
-    taskEXIT_CRITICAL(&s_task_lock);
-    vTaskDelete(nullptr);
 }
 } // namespace
 
@@ -621,21 +600,14 @@ bool OtaService_Init()
     ESP_LOGI(TAG, "OTA config loaded: configured=%d server=%s",
              s_ota.status.configured, s_ota.status.server_url);
     s_boot_ms = nowMs();
-    const esp_timer_create_args_t timer_args = {
-        .callback = &otaSpawnTimerCb,
-        .arg = nullptr,
-        .dispatch_method = ESP_TIMER_TASK,
-        .name = "nrl_ota_spawn",
-        .skip_unhandled_events = true,
-    };
-    if (esp_timer_create(&timer_args, &s_spawn_timer) != ESP_OK) {
-        return false;
-    }
-    return esp_timer_start_periodic(s_spawn_timer, 2000u * 1000u) == ESP_OK;
+    s_ota_task = xTaskCreateStatic(otaTask, "nrl_ota", kOtaTaskStackBytes, nullptr, 3,
+                                   s_ota_stack, &s_ota_tcb);
+    return s_ota_task != nullptr;
 }
 
 bool OtaService_SetConfig(const char *server_url, const char *device_token)
 {
+    if (s_ota.lock == nullptr) return false;
     if (server_url == nullptr || strlen(server_url) >= NRL_OTA_URL_MAX) return false;
     if (server_url[0] != '\0' && !isHttpUrl(server_url)) {
         ESP_LOGW(TAG, "OTA server URL rejected (HTTP or HTTPS required): %s", server_url);
@@ -696,6 +668,7 @@ bool OtaService_CheckNow()
     s_ota.status.last_error[0] = '\0';
     s_ota.check_requested = true;
     xSemaphoreGive(s_ota.lock);
+    wakeOtaTask();
     return true;
 }
 
@@ -711,11 +684,13 @@ bool OtaService_CheckAndUpdateLatest()
     s_ota.check_requested = true;
     s_ota.update_after_check = true;
     xSemaphoreGive(s_ota.lock);
+    wakeOtaTask();
     return true;
 }
 
 bool OtaService_UpdateVersion(const char *version)
 {
+    if (s_ota.lock == nullptr) return false;
     if (version == nullptr || version[0] == '\0' || strlen(version) >= NRL_OTA_VERSION_MAX) return false;
     xSemaphoreTake(s_ota.lock, portMAX_DELAY);
     if (!s_ota.status.configured) {
@@ -726,5 +701,6 @@ bool OtaService_UpdateVersion(const char *version)
     copyText(s_ota.requested_version, sizeof(s_ota.requested_version), version);
     s_ota.update_requested = true;
     xSemaphoreGive(s_ota.lock);
+    wakeOtaTask();
     return true;
 }

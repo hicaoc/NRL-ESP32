@@ -81,6 +81,8 @@ constexpr uint32_t kSciFlushIntervalMs = 20u;
 
 int s_udp_fd = -1;
 SemaphoreHandle_t s_udp_mutex = nullptr;
+StaticSemaphore_t s_typed_tx_mutex_buf;
+SemaphoreHandle_t s_typed_tx_mutex = nullptr;
 TaskHandle_t s_bridge_task = nullptr;
 // Static internal stack for the permanent bridge task: 16 KB contiguous is
 // the single biggest runtime stack allocation, and the boot-tail heap can be
@@ -312,6 +314,10 @@ static bool udpSendPacketTo(const uint8_t *packet,
     // time, but a non-blocking try-take meant occasional voice packets were
     // silently dropped under contention.
     if (xSemaphoreTake(s_udp_mutex, pdMS_TO_TICKS(5)) != pdTRUE) {
+        return false;
+    }
+    if (!s_udp_started || s_udp_fd < 0) {
+        xSemaphoreGive(s_udp_mutex);
         return false;
     }
 
@@ -858,9 +864,13 @@ static bool ensureNetworkAndUdp(void)
     static uint32_t s_udp_network_ip = 0u;
     const uint32_t active_network_ip = nrlNetworkIp();
     if (s_udp_started && active_network_ip != 0u && active_network_ip != s_udp_network_ip) {
-        close(s_udp_fd);
-        s_udp_fd = -1;
+        if (s_udp_mutex != nullptr) xSemaphoreTake(s_udp_mutex, portMAX_DELAY);
+        if (s_udp_fd >= 0) {
+            close(s_udp_fd);
+            s_udp_fd = -1;
+        }
         s_udp_started = false;
+        if (s_udp_mutex != nullptr) xSemaphoreGive(s_udp_mutex);
         ESP_LOGI(TAG, "network interface changed, reopening UDP socket");
     }
     if (!s_udp_started) {
@@ -884,12 +894,8 @@ static bool ensureNetworkAndUdp(void)
             freeaddrinfo(res);
         }
 
-        if (s_udp_fd >= 0) {
-            close(s_udp_fd);
-            s_udp_fd = -1;
-        }
-        s_udp_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (s_udp_fd < 0) {
+        const int new_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (new_fd < 0) {
             ESP_LOGE(TAG, "udp socket() failed");
             return false;
         }
@@ -897,30 +903,28 @@ static bool ensureNetworkAndUdp(void)
         local.sin_family = AF_INET;
         local.sin_port = htons(local_port);
         local.sin_addr.s_addr = htonl(INADDR_ANY);
-        if (bind(s_udp_fd, reinterpret_cast<struct sockaddr *>(&local), sizeof(local)) < 0) {
+        if (bind(new_fd, reinterpret_cast<struct sockaddr *>(&local), sizeof(local)) < 0) {
             ESP_LOGE(TAG, "udp bind(%u) failed", static_cast<unsigned>(local_port));
-            close(s_udp_fd);
-            s_udp_fd = -1;
+            close(new_fd);
             return false;
         }
-        const int flags = fcntl(s_udp_fd, F_GETFL, 0);
-        if (flags < 0 || fcntl(s_udp_fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+        const int flags = fcntl(new_fd, F_GETFL, 0);
+        if (flags < 0 || fcntl(new_fd, F_SETFL, flags | O_NONBLOCK) < 0) {
             ESP_LOGE(TAG, "udp set O_NONBLOCK failed");
-            close(s_udp_fd);
-            s_udp_fd = -1;
+            close(new_fd);
             return false;
         }
-        // Mark every packet on this socket with DSCP CS6 (=48, TOS byte 0xC0).
-        // 802.11e WMM maps DSCP CS6/CS7 to AC_VO (voice access category);
-        // DSCP EF (46, 0xB8) which we previously set actually maps to AC_VI
-        // (video). AC_VO has the lowest CW and shortest AIFS, so the MAC
-        // contends for the channel sooner and is less likely to bunch our
-        // outgoing voice packets with each other or with other traffic.
         const int tos = 0xC0;
-        if (setsockopt(s_udp_fd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos)) < 0) {
+        if (setsockopt(new_fd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos)) < 0) {
             ESP_LOGW(TAG, "udp set IP_TOS=0xC0 (DSCP CS6 / AC_VO) failed (continuing anyway)");
         }
+        if (s_udp_mutex != nullptr) xSemaphoreTake(s_udp_mutex, portMAX_DELAY);
+        if (s_udp_fd >= 0) {
+            close(s_udp_fd);
+        }
+        s_udp_fd = new_fd;
         s_udp_started = true;
+        if (s_udp_mutex != nullptr) xSemaphoreGive(s_udp_mutex);
         s_udp_network_ip = active_network_ip;
         char ip_buf[16] = {};
         nrlIpToString(s_server_ip, ip_buf, sizeof(ip_buf));
@@ -1217,15 +1221,16 @@ static void sendHeartbeat(void)
 static void restartTransport(const bool restart_wifi, const bool restart_udp)
 {
     if (restart_udp) {
-        const bool locked = (s_udp_mutex != nullptr &&
-                             xSemaphoreTake(s_udp_mutex, pdMS_TO_TICKS(100)) == pdTRUE);
+        if (s_udp_mutex != nullptr) {
+            xSemaphoreTake(s_udp_mutex, portMAX_DELAY);
+        }
         if (s_udp_fd >= 0) {
             close(s_udp_fd);
             s_udp_fd = -1;
         }
         s_udp_started = false;
         s_server_ip = 0u;
-        if (locked) {
+        if (s_udp_mutex != nullptr) {
             xSemaphoreGive(s_udp_mutex);
         }
     }
@@ -1367,14 +1372,23 @@ static void bridgeTask(void *)
     }
     while (true) {
         if (!ensureNetworkAndUdp()) {
+            if (s_downlink_playback_active && !ESPNOW_LINK_IsReceiving()) {
+                stopDownlinkPlayback();
+            }
+            if (s_reboot_pending &&
+                static_cast<int32_t>(static_cast<uint32_t>(esp_timer_get_time() / 1000ULL) - s_reboot_at_ms) >= 0) {
+                esp_restart();
+            }
+            STATUS_IO_Poll();
             vTaskDelay(pdMS_TO_TICKS(s_force_wifi_connect ? 50 : 1000));
             continue;
         }
 
         bool have_packet = false;
         int bytes_read = 0;
-        if (s_udp_fd >= 0 && s_udp_mutex != nullptr &&
+        if (s_udp_mutex != nullptr &&
             xSemaphoreTake(s_udp_mutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+            if (s_udp_started && s_udp_fd >= 0) {
             struct sockaddr_in from = {};
             socklen_t fromlen = sizeof(from);
             const ssize_t got = recvfrom(s_udp_fd,
@@ -1388,6 +1402,7 @@ static void bridgeTask(void *)
                 s_last_peer_port = ntohs(from.sin_port);
                 bytes_read = static_cast<int>(got);
                 have_packet = true;
+            }
             }
             xSemaphoreGive(s_udp_mutex);
         }
@@ -1546,13 +1561,20 @@ bool NRLAudioBridge_SendTyped(const uint8_t packet_type, const uint8_t *payload,
     if (payload == nullptr || payload_size == 0u || payload_size > kNrlMaxPayloadSize) {
         return false;
     }
-    NRL_PSRAM_BSS static uint8_t packet[kNrlMaxPacketSize]; // bridge/video task only; sized for the max payload
-    const size_t packet_size = buildNrlPacket(packet_type, payload, payload_size,
-                                              packet, sizeof(packet));
-    if (packet_size == 0u) {
+    if (s_typed_tx_mutex == nullptr) {
+        s_typed_tx_mutex = xSemaphoreCreateMutexStatic(&s_typed_tx_mutex_buf);
+    }
+    if (s_typed_tx_mutex != nullptr && xSemaphoreTake(s_typed_tx_mutex, pdMS_TO_TICKS(50)) != pdTRUE) {
         return false;
     }
-    return udpSendPacket(packet, packet_size);
+    NRL_PSRAM_BSS static uint8_t packet[kNrlMaxPacketSize];
+    const size_t packet_size = buildNrlPacket(packet_type, payload, payload_size,
+                                              packet, sizeof(packet));
+    const bool ok = (packet_size > 0u) && udpSendPacket(packet, packet_size);
+    if (s_typed_tx_mutex != nullptr) {
+        xSemaphoreGive(s_typed_tx_mutex);
+    }
+    return ok;
 }
 
 void NRLAudioBridge_SetVideoRxHandler(NrlVideoRxHandler_t handler)
@@ -1562,7 +1584,7 @@ void NRLAudioBridge_SetVideoRxHandler(NrlVideoRxHandler_t handler)
 
 // Pre-open the bridge's own Opus encoder+decoder (idempotent). Returns false
 // when either allocation fails.
-static bool bridgePrewarmOpus(void)
+[[maybe_unused]] static bool bridgePrewarmOpus(void)
 {
     if (s_opus_enc == nullptr) {
         s_opus_enc = OPUS_VOICE_EncOpen(kOpusFrameMs);
@@ -1583,21 +1605,8 @@ bool NRLAudioBridge_SetVoiceCodec(uint8_t codec)
     if (codec > 1u) {
         return false;
     }
-    if (codec == 1u && !bridgePrewarmOpus()) {
-        // Allocate everything the NRL Opus path needs up front so a RAM
-        // shortfall fails the switch here instead of silently muting audio
-        // mid-conversation. Roll back: stay on G.711 and free the TX encoder
-        // (unused while the codec is G.711, so this cannot race the audio
-        // task); the decoder is kept -- RX follows the remote side's codec.
-        // The ESP-NOW intercom codec is a separate switch (ESPNOW_LINK_SetTxCodec).
-        s_voice_codec = 0u;
-        if (s_opus_enc != nullptr) {
-            OPUS_VOICE_EncClose(s_opus_enc);
-            s_opus_enc = nullptr;
-        }
-        ESP_LOGW(TAG, "[NRL] opus switch rolled back to G.711 (allocation failed)");
-        return false;
-    }
+    // Defer OPUS_VOICE_EncOpen/DecOpen to their owning 32 KB audio / 16 KB
+    // bridge tasks rather than opening libopus on small 6-8 KB HTTPD/serial stacks.
     s_voice_codec = codec;
     s_opus_tx_fill = 0u;
     nvs_handle_t nvs;

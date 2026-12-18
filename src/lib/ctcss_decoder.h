@@ -19,12 +19,18 @@ public:
 
 private:
     static constexpr size_t kToneCount = 50u;
-    static constexpr size_t kWindowSamples = 6400u; // 400 ms at 16 kHz
+    static constexpr size_t kDecimFactor = 16u;
+    static constexpr size_t kWindowSamples = 400u; // 400 ms at 1 kHz (decimated from 16 kHz)
 
     float coefficients_[kToneCount];
     float q1_[kToneCount];
     float q2_[kToneCount];
-    double energy_;
+    float lpf_x1_;
+    float lpf_x2_;
+    float lpf_y1_;
+    float lpf_y2_;
+    float energy_;
+    uint8_t decim_phase_;
     size_t sample_count_;
     int candidate_;
     int active_;

@@ -17,6 +17,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <nvs.h>
 
@@ -111,10 +112,15 @@ static size_t s_net_capacity = kNetScratchSamples;
 // Local output device (speaker hi-fi path vs BT headset A2DP).
 static volatile int s_output = MUSIC_OUTPUT_SPEAKER;
 
-// 44.1 kHz stereo scratch for the A2DP branch.
+// 44.1 kHz stereo scratch for the A2DP branch (S31 Classic BT only).
+#if defined(CONFIG_BT_A2DP_ENABLE) && CONFIG_BT_A2DP_ENABLE
 NRL_PSRAM_BSS static int16_t s_bt_storage[kBtScratchSamples];
 static int16_t *s_bt_buffer = s_bt_storage;
 static size_t s_bt_capacity = kBtScratchSamples; // in interleaved samples
+#else
+static int16_t *s_bt_buffer = nullptr;
+static size_t s_bt_capacity = 0u;
+#endif
 
 // Arbitrary-rate mono/stereo PCM16 -> 44.1 kHz stereo for A2DP, built on
 // esp_asrc: channel conversion (weights) and band-limited rate conversion in
@@ -595,6 +601,10 @@ static void play_current_track()
             for (size_t offset = 0u; offset < in_frames;) {
                 const size_t take = (in_frames - offset < kInputChunkFrames)
                                         ? in_frames - offset : kInputChunkFrames;
+                if (s_bt_buffer == nullptr || s_bt_capacity < 2u) {
+                    bt_failed = true;
+                    break;
+                }
                 const size_t out_frames = bt_resampler_process(
                     &bt_resampler, input + offset * info.channels, take,
                     s_bt_buffer, s_bt_capacity / 2u);
@@ -724,11 +734,23 @@ extern "C" void MUSIC_Init(void)
     }
 }
 
+static StaticSemaphore_t s_play_mutex_buf;
+static SemaphoreHandle_t s_play_mutex = nullptr;
+static SemaphoreHandle_t ensure_play_mutex(void)
+{
+    if (s_play_mutex == nullptr) {
+        s_play_mutex = xSemaphoreCreateMutexStatic(&s_play_mutex_buf);
+    }
+    return s_play_mutex;
+}
+
 extern "C" bool MUSIC_PlayFile(const char *path)
 {
     if (path == nullptr || path[0] == '\0' || strlen(path) >= kMaxPathLen) {
         return false;
     }
+    SemaphoreHandle_t mtx = ensure_play_mutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
 
     // Radio contention: SMB (network TCP bulk) cannot stream while Bluetooth holds
     // the single shared radio (SMB2 I/O timeouts). Refuse network tracks while BT
@@ -736,6 +758,7 @@ extern "C" bool MUSIC_PlayFile(const char *path)
     // SD/USB playback is unaffected. (The UI also hides SMB tracks while BT is on.)
     if (is_smb_path(path) && NRL_BtHfp_IsEnabled()) {
         ESP_LOGW(TAG, "refusing SMB track while Bluetooth is on (radio contention): %s", path);
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return false;
     }
 
@@ -746,6 +769,7 @@ extern "C" bool MUSIC_PlayFile(const char *path)
     }
     if (s_track_running) {
         ESP_LOGE(TAG, "previous track did not stop");
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return false;
     }
 
@@ -759,10 +783,12 @@ extern "C" bool MUSIC_PlayFile(const char *path)
     if (s_player_task == nullptr) {
         s_playing = false;
         ESP_LOGE(TAG, "player task unavailable (init failed)");
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return false;
     }
     s_track_running = true;
     xTaskNotifyGive(s_player_task);
+    if (mtx != nullptr) xSemaphoreGive(mtx);
     return true;
 }
 

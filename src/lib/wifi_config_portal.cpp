@@ -63,6 +63,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <atomic>
 #include <string>
 
 static const char *TAG = "CFG";
@@ -80,7 +81,7 @@ namespace {
 // time, so a single global PortalRequest is safe.
 // ----------------------------------------------------------------------------
 
-constexpr size_t kFormParamMax = 16u;
+constexpr size_t kFormParamMax = 32u;
 constexpr size_t kFormKeyMax = 48u;
 constexpr size_t kFormValueMax = 768u;
 
@@ -336,9 +337,9 @@ bool s_ap_close_scheduled = false;
 unsigned long s_ap_close_at_ms = 0UL;
 unsigned long s_sta_disconnect_started_ms = 0UL;
 bool s_boot_pressed = false;
-bool s_update_reboot_pending = false;
+std::atomic<bool> s_update_reboot_pending{false};
 unsigned long s_boot_press_started_ms = 0UL;
-unsigned long s_update_reboot_at_ms = 0UL;
+std::atomic<unsigned long> s_update_reboot_at_ms{0UL};
 volatile bool s_wifi_apply_pending = false;
 unsigned long s_wifi_apply_at_ms = 0UL;
 
@@ -354,6 +355,26 @@ static inline unsigned long nowMsCfg()
 const size_t kWifiScanCacheMax = 24u;
 WifiConfigPortalScanEntry s_wifi_scan_cache[kWifiScanCacheMax];
 int s_wifi_scan_count = 0;
+StaticSemaphore_t s_scan_cache_mutex_buf;
+SemaphoreHandle_t s_scan_cache_mutex = nullptr;
+static SemaphoreHandle_t ensureScanCacheMutex()
+{
+    if (s_scan_cache_mutex == nullptr) {
+        s_scan_cache_mutex = xSemaphoreCreateMutexStatic(&s_scan_cache_mutex_buf);
+    }
+    return s_scan_cache_mutex;
+}
+static size_t copyScanCacheSnapshot(WifiConfigPortalScanEntry *out, const size_t max_entries)
+{
+    if (out == nullptr || max_entries == 0u) return 0u;
+    SemaphoreHandle_t mtx = ensureScanCacheMutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
+    size_t n = (s_wifi_scan_count > 0) ? static_cast<size_t>(s_wifi_scan_count) : 0u;
+    if (n > max_entries) n = max_entries;
+    if (n > 0u) memcpy(out, s_wifi_scan_cache, n * sizeof(WifiConfigPortalScanEntry));
+    if (mtx != nullptr) xSemaphoreGive(mtx);
+    return n;
+}
 bool s_wifi_prescan_done = false;
 
 constexpr unsigned long kBootResetHoldMs = 5000UL;
@@ -444,22 +465,31 @@ static void syncWifiScanCacheFromDriver()
     if (got == 0u) {
         return;
     }
+    SemaphoreHandle_t mtx = ensureScanCacheMutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
     s_wifi_scan_count = 0;
     for (size_t i = 0; i < got && static_cast<size_t>(s_wifi_scan_count) < kWifiScanCacheMax; ++i) {
         if (results[i].ssid[0] == '\0') {
             continue;
         }
-        s_wifi_scan_cache[s_wifi_scan_count].ssid = results[i].ssid;
+        snprintf(s_wifi_scan_cache[s_wifi_scan_count].ssid,
+                 sizeof(s_wifi_scan_cache[s_wifi_scan_count].ssid), "%.*s",
+                 static_cast<int>(sizeof(s_wifi_scan_cache[s_wifi_scan_count].ssid) - 1u),
+                 results[i].ssid);
         s_wifi_scan_cache[s_wifi_scan_count].rssi = results[i].rssi;
         ++s_wifi_scan_count;
     }
+    if (mtx != nullptr) xSemaphoreGive(mtx);
 }
 
 // Scan nearby WiFi and store the result in s_wifi_scan_cache.
 static void performWifiPrescan()
 {
     ESP_LOGI(TAG, "pre-scanning WiFi before AP start...");
+    SemaphoreHandle_t mtx = ensureScanCacheMutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
     s_wifi_scan_count = 0;
+    if (mtx != nullptr) xSemaphoreGive(mtx);
     if (!nrlWifiScanStartBlocking(static_cast<uint32_t>(kWifiPrescanTimeoutMs))) {
         ESP_LOGW(TAG, "WiFi pre-scan failed");
         return;
@@ -654,9 +684,9 @@ static void ensureDnsRunning()
 
 static std::string buildNetworkSection(const ExternalRadioConfig *config)
 {
-    return WifiConfigPortalView_BuildNetworkSection(config,
-                                                    s_wifi_scan_cache,
-                                                    static_cast<size_t>(s_wifi_scan_count));
+    WifiConfigPortalScanEntry scan_snap[kWifiScanCacheMax];
+    const size_t scan_snap_count = copyScanCacheSnapshot(scan_snap, kWifiScanCacheMax);
+    return WifiConfigPortalView_BuildNetworkSection(config, scan_snap, scan_snap_count);
 }
 
 static std::string buildDeviceSections(const ExternalRadioConfig *config)
@@ -1290,10 +1320,12 @@ static esp_err_t handleSetupPage(httpd_req_t *req)
     s_server.bind(req);
     syncWifiScanCacheFromDriver();
     const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
+    WifiConfigPortalScanEntry scan_snap[kWifiScanCacheMax];
+    const size_t scan_snap_count = copyScanCacheSnapshot(scan_snap, kWifiScanCacheMax);
     sendChunkedHtml(200, WifiConfigPortalView_BuildSetupPage(
                              config,
-                             s_wifi_scan_cache,
-                             static_cast<size_t>(s_wifi_scan_count)));
+                             scan_snap,
+                             scan_snap_count));
     return ESP_OK;
 }
 
@@ -1394,16 +1426,27 @@ static esp_err_t handleAudioPage(httpd_req_t *req)
 
 static esp_err_t handleVoxLevel(httpd_req_t *req)
 {
-    s_server.bind(req);
-    char body[144];
-    snprintf(body, sizeof(body),
-             "{\"level_db\":%.1f,\"aes17_db\":%.1f,\"peak_db\":%.1f,\"active\":%s}",
-             static_cast<double>(VOX_CurrentLevelDb()),
-             static_cast<double>(VOX_CurrentAes17Db()),
-             static_cast<double>(VOX_CurrentPeakDb()),
-             VOX_IsActive() ? "true" : "false");
-    s_server.sendHeader("Cache-Control", "no-store");
-    s_server.send(200, "application/json; charset=utf-8", body);
+    // Direct stack-allocated response without touching PSRAM s_server so
+    // high-rate (~10 Hz) mic level polling stays zero-allocation and ultra-fast.
+    char body[176];
+    const int len = snprintf(body, sizeof(body),
+                             "{\"level_db\":%.1f,\"aes17_db\":%.1f,\"meter_db\":%.1f,\"peak_db\":%.1f,\"active\":%s}",
+                             static_cast<double>(VOX_CurrentLevelDb()),
+                             static_cast<double>(VOX_CurrentAes17Db()),
+                             static_cast<double>(VOX_CurrentMeterAes17Db()),
+                             static_cast<double>(VOX_CurrentPeakDb()),
+                             VOX_IsActive() ? "true" : "false");
+    httpd_resp_set_status(req, HTTPD_200);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (len > 0) {
+        const size_t send_len = (static_cast<size_t>(len) < sizeof(body))
+                                    ? static_cast<size_t>(len)
+                                    : (sizeof(body) - 1u);
+        httpd_resp_send(req, body, send_len);
+    } else {
+        httpd_resp_send(req, "{}", 2);
+    }
     return ESP_OK;
 }
 
@@ -2451,6 +2494,7 @@ static esp_err_t handleSaveAprs(httpd_req_t *req)
         return ESP_OK;
     }
     bool ok = true;
+    APRS_SERVICE_BeginBatch();
 
     if (s_server.hasArg("aprs_present")) {
         ok = APRS_SERVICE_SetEnabled(s_server.hasArg("aprs_enabled"));
@@ -2541,6 +2585,7 @@ static esp_err_t handleSaveAprs(httpd_req_t *req)
                                       s_server.arg("aprs_msg_text").c_str());
     }
 
+    APRS_SERVICE_EndBatch();
     if (!ok) {
         ESP_LOGE(TAG, "APRS config save via web failed (invalid params)");
     }
@@ -2670,17 +2715,19 @@ static esp_err_t handleScan(httpd_req_t *req)
     // Serve the cache captured before the AP started or by background scans.
     // No live scan -- a live scan hops channels and drops the portal client.
     std::string json = "[";
-    for (int i = 0; i < s_wifi_scan_count; ++i) {
-        if (i != 0) {
+    WifiConfigPortalScanEntry scan_snap[kWifiScanCacheMax];
+    const size_t scan_snap_count = copyScanCacheSnapshot(scan_snap, kWifiScanCacheMax);
+    for (size_t i = 0; i < scan_snap_count; ++i) {
+        if (i != 0u) {
             json += ",";
         }
-        const std::string escaped_ssid = jsonEscape(s_wifi_scan_cache[i].ssid);
+        const std::string escaped_ssid = jsonEscape(std::string(scan_snap[i].ssid));
         json += "{\"ssid\":\"";
         json += escaped_ssid;
         json += "\",\"label\":\"";
         json += escaped_ssid;
         json += " (";
-        json += std::to_string(s_wifi_scan_cache[i].rssi);
+        json += std::to_string(scan_snap[i].rssi);
         json += " dBm)\"}";
     }
     json += "]";
@@ -3935,8 +3982,8 @@ static esp_err_t handleUpdate(httpd_req_t *req)
         ESP_LOGI(TAG, "OTA upload complete: %u bytes -> %s",
                  static_cast<unsigned>(total), target->label);
         DISPLAY_NOTICE_Post("OTA COMPLETE - REBOOTING", DISPLAY_NOTICE_SUCCESS, 0u);
-        s_update_reboot_pending = true;
-        s_update_reboot_at_ms = nowMsCfg() + 1000UL;
+        s_update_reboot_at_ms.store(nowMsCfg() + 1000UL, std::memory_order_relaxed);
+        s_update_reboot_pending.store(true, std::memory_order_release);
     } else {
         ESP_LOGE(TAG, "OTA upload failed after %u bytes", static_cast<unsigned>(total));
         DISPLAY_NOTICE_Post("OTA UPDATE FAILED", DISPLAY_NOTICE_ERROR, 10000u);
@@ -4149,8 +4196,8 @@ static esp_err_t handleApiSystem(httpd_req_t *req)
     }
     const std::string action = s_server.arg("action");
     if (action == "reboot") {
-        s_update_reboot_pending = true;
-        s_update_reboot_at_ms = nowMsCfg() + 500UL;
+        s_update_reboot_at_ms.store(nowMsCfg() + 500UL, std::memory_order_relaxed);
+        s_update_reboot_pending.store(true, std::memory_order_release);
         s_server.sendHeader("Cache-Control", "no-store");
         s_server.send(200, "application/json; charset=utf-8",
                       "{\"ok\":true,\"action\":\"reboot\"}");
@@ -4159,8 +4206,8 @@ static esp_err_t handleApiSystem(httpd_req_t *req)
     if (action == "reset_net") {
         const bool ok = EXTERNAL_RADIO_ResetNetworkConfig();
         if (ok) {
-            s_update_reboot_pending = true;
-            s_update_reboot_at_ms = nowMsCfg() + 500UL;
+            s_update_reboot_at_ms.store(nowMsCfg() + 500UL, std::memory_order_relaxed);
+            s_update_reboot_pending.store(true, std::memory_order_release);
         }
         s_server.sendHeader("Cache-Control", "no-store");
         s_server.send(ok ? 200 : 500, "application/json; charset=utf-8",
@@ -4589,8 +4636,8 @@ static esp_err_t handleLocalAt(httpd_req_t *req)
         NRLAudioBridge_ApplyConfig(result.restart_wifi, result.restart_udp);
     }
     if (result.reboot) {
-        s_update_reboot_pending = true;
-        s_update_reboot_at_ms = nowMsCfg() + 500UL;
+        s_update_reboot_at_ms.store(nowMsCfg() + 500UL, std::memory_order_relaxed);
+        s_update_reboot_pending.store(true, std::memory_order_release);
     }
 
     std::string reply;
@@ -4795,7 +4842,9 @@ void WifiConfigPortal_Poll(void)
         NRLAudioBridge_ApplyConfig(true, true);
     }
     // esp_http_server runs its own task; no per-loop polling needed.
-    if (s_update_reboot_pending && (nowMsCfg() - s_update_reboot_at_ms) < 0x80000000UL) {
+    if (s_update_reboot_pending.load(std::memory_order_acquire) &&
+        (nowMsCfg() - s_update_reboot_at_ms.load(std::memory_order_relaxed)) < 0x80000000UL) {
+        s_update_reboot_pending.store(false, std::memory_order_relaxed);
         ESP_LOGI(TAG, "OTA reboot now");
         vTaskDelay(pdMS_TO_TICKS(100));
         esp_restart();
@@ -4874,6 +4923,12 @@ bool WifiConfigPortal_SetFeatureEnabled(uint32_t bit, bool enabled)
     s_feat_mask = next;
     ESP_LOGI(TAG, "feature mask updated: 0x%02lx", static_cast<unsigned long>(s_feat_mask));
 
+    // Lazily start FMO services if the user enables the global FMO switch at runtime.
+    if (enabled && (bit & PORTAL_FEAT_FMO) != 0u) {
+        (void)FMO_Init();
+        (void)FMO_QSO_Init();
+        (void)FMO_STATION_BCAST_Init();
+    }
     // When a module is switched globally OFF, also stop its active runtime link.
     if (!enabled && (bit & PORTAL_FEAT_FMO) != 0u) {
         FmoConfig fmo = {};

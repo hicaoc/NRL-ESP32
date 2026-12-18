@@ -17,8 +17,10 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <nvs.h>
+#include <atomic>
 
 #include <math.h>
 #include <stdio.h>
@@ -51,6 +53,15 @@ static volatile uint8_t s_ptt_mode = 0;       // 0 = NRL, 1 = ESP-NOW, 2 = FMO
 static volatile uint8_t s_f2_ptt_target = 0;  // BH4TDV-RF F2 key: 0 = FMO, 1 = ESP-NOW
 static volatile uint8_t s_tx_codec = 0;       // 0 = G.711, 1 = Opus; independent of NRL
 static bool s_espnow_inited = false;
+static StaticSemaphore_t s_espnow_mutex_buf;
+static SemaphoreHandle_t s_espnow_mutex = nullptr;
+static SemaphoreHandle_t ensure_espnow_mutex(void)
+{
+    if (s_espnow_mutex == nullptr) {
+        s_espnow_mutex = xSemaphoreCreateMutexStatic(&s_espnow_mutex_buf);
+    }
+    return s_espnow_mutex;
+}
 static uint8_t s_tx_packet[kPacketBytes];
 static size_t s_tx_fill = kHeaderBytes;
 static int16_t s_opus_tx_stage[kOpusFrameSamples];
@@ -59,7 +70,7 @@ static OpusVoiceEnc *s_opus_enc = nullptr;
 static OpusVoiceDec *s_opus_dec = nullptr;
 static char s_last_peer[16] = {};
 static volatile bool s_ptt_held = false;      // dedicated ESP-NOW hold-to-talk
-static volatile int64_t s_last_rx_us = 0;     // last voice frame arrival
+static std::atomic<int64_t> s_last_rx_us{0};  // last voice frame arrival
 static volatile uint8_t s_last_rx_codec = 0u; // 0 = G.711, 1 = Opus
 
 static void save_enabled(const bool enabled)
@@ -194,9 +205,14 @@ static void send_g711_16k(const int16_t *samples, const size_t sample_count)
 
 static void send_opus_16k(const int16_t *samples, const size_t sample_count)
 {
+    SemaphoreHandle_t mtx = ensure_espnow_mutex();
+    if (mtx != nullptr && xSemaphoreTake(mtx, pdMS_TO_TICKS(20)) != pdTRUE) {
+        return;
+    }
     if (s_opus_enc == nullptr) {
         s_opus_enc = OPUS_VOICE_EncOpen(kOpusFrameMs);
         if (s_opus_enc == nullptr) {
+            if (mtx != nullptr) xSemaphoreGive(mtx);
             return;
         }
     }
@@ -218,6 +234,7 @@ static void send_opus_16k(const int16_t *samples, const size_t sample_count)
         memcpy(packet + kHeaderBytes, frame, static_cast<size_t>(encoded));
         (void)esp_now_send(kBroadcastMac, packet, kHeaderBytes + static_cast<size_t>(encoded));
     }
+    if (mtx != nullptr) xSemaphoreGive(mtx);
 }
 
 // Router sink: mic frames (16 kHz, router-converted) -> selected codec ->
@@ -392,13 +409,13 @@ static void espnow_recv_cb(const esp_now_recv_info_t * /*info*/,
     }
     snprintf(s_last_peer, sizeof(s_last_peer), "%s-%u", callsign,
              static_cast<unsigned>(data[11]));
-    s_last_rx_us = esp_timer_get_time();
+    s_last_rx_us.store(esp_timer_get_time(), std::memory_order_relaxed);
     s_last_rx_codec = (data[4] == kTypeOpusVoice) ? 1u : 0u;
     ++s_rx_frames;
 
     const size_t payload = static_cast<size_t>(len) - kHeaderBytes;
     if (data[4] == kTypeOpusVoice) {
-        if (s_opus_rx_queue != nullptr) {
+        if (s_opus_rx_queue != nullptr && payload > 0u && payload <= sizeof(OpusRxPacket::payload)) {
             OpusRxPacket pkt;
             pkt.len = static_cast<uint16_t>(payload);
             memcpy(pkt.payload, data + kHeaderBytes, payload);
@@ -434,15 +451,21 @@ static void fill_tx_header(void)
 
 static bool espnow_bring_up(void)
 {
-    if (s_espnow_inited) {
-        return true;
-    }
+    SemaphoreHandle_t mtx = ensure_espnow_mutex();
+    const bool locked = (mtx != nullptr) && (xSemaphoreTake(mtx, portMAX_DELAY) == pdTRUE);
     wifi_mode_t mode = WIFI_MODE_NULL;
     if (esp_wifi_get_mode(&mode) != ESP_OK || mode == WIFI_MODE_NULL) {
+        s_espnow_inited = false;
+        if (locked) xSemaphoreGive(mtx);
         ESP_LOGW(TAG, "WiFi not started yet");
         return false;
     }
+    if (s_espnow_inited) {
+        if (locked) xSemaphoreGive(mtx);
+        return true;
+    }
     if (esp_now_init() != ESP_OK) {
+        if (locked) xSemaphoreGive(mtx);
         ESP_LOGE(TAG, "esp_now_init failed");
         return false;
     }
@@ -453,11 +476,13 @@ static bool espnow_bring_up(void)
     if (esp_now_add_peer(&peer) != ESP_OK) {
         ESP_LOGE(TAG, "add broadcast peer failed");
         esp_now_deinit();
+        if (locked) xSemaphoreGive(mtx);
         return false;
     }
     if (esp_now_register_recv_cb(espnow_recv_cb) != ESP_OK) {
         ESP_LOGE(TAG, "register recv cb failed");
         esp_now_deinit();
+        if (locked) xSemaphoreGive(mtx);
         return false;
     }
     NRL_G711_Init();
@@ -484,6 +509,7 @@ static bool espnow_bring_up(void)
     AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_ESPNOW, true);
     AudioRouter_SetRoute(AUDIO_SRC_ESPNOW, AUDIO_SINK_SPEAKER, true);
     s_espnow_inited = true;
+    if (locked) xSemaphoreGive(mtx);
     ESP_LOGI(TAG, "voice link up (broadcast, G.711/type1 or Opus/type8)");
     return true;
 }
@@ -577,14 +603,8 @@ extern "C" bool ESPNOW_LINK_SetTxCodec(const uint8_t codec)
     if (codec > 1u) {
         return false;
     }
-    if (codec == 1u && !ESPNOW_LINK_PrewarmOpus()) {
-        // Roll back: stay on G.711 and free the unused TX encoder; the decoder
-        // is kept (RX follows the remote side's codec). Nothing is persisted.
-        s_tx_codec = 0u;
-        ESPNOW_LINK_ReleaseOpusEncoder();
-        ESP_LOGW(TAG, "opus tx switch rolled back to G.711 (allocation failed)");
-        return false;
-    }
+    // Defer encoder open to the 32 KB audio task (send_opus_16k) so small
+    // HTTPD / serial AT stacks never run OPUS_VOICE_EncOpen().
     s_tx_codec = codec;
     s_opus_tx_fill = 0u;
     save_tx_codec(codec);
@@ -642,8 +662,9 @@ extern "C" bool ESPNOW_LINK_IsReceiving(void)
     // "Receiving" = a voice frame arrived within the last half second. Not
     // gated on the enable switch: RX is always on (the switch only arms TX),
     // and the speaker playback lifecycle in the bridge keys off this.
-    return s_last_rx_us != 0 &&
-           (esp_timer_get_time() - s_last_rx_us) < 500000;
+    const int64_t last_us = s_last_rx_us.load(std::memory_order_relaxed);
+    return last_us != 0 &&
+           (esp_timer_get_time() - last_us) < 500000;
 }
 
 extern "C" void ESPNOW_LINK_GetLastPeer(char *out, const size_t out_size)
@@ -676,9 +697,12 @@ extern "C" bool ESPNOW_LINK_PrewarmOpus(void)
 
 extern "C" void ESPNOW_LINK_ReleaseOpusEncoder(void)
 {
+    SemaphoreHandle_t mtx = ensure_espnow_mutex();
+    const bool locked = (mtx != nullptr) && (xSemaphoreTake(mtx, portMAX_DELAY) == pdTRUE);
     if (s_opus_enc != nullptr) {
         OPUS_VOICE_EncClose(s_opus_enc);
         s_opus_enc = nullptr;
     }
     s_opus_tx_fill = 0u;
+    if (locked) xSemaphoreGive(mtx);
 }

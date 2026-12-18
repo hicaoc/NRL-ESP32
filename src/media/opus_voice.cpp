@@ -14,7 +14,9 @@ namespace {
 
 // VBR working point per the voice-link spec (32-40 kbps effective).
 constexpr int kBitrateBps = 40000;
-constexpr int kComplexity = 10;
+// Complexity 4 is the sweet spot for ESP32 real-time VOIP: cuts CPU/stack
+// usage 2-3x vs complexity 10 with negligible voice quality difference.
+constexpr int kComplexity = 4;
 
 static esp_opus_enc_frame_duration_t enc_duration(const uint32_t frame_ms)
 {

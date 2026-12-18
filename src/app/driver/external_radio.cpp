@@ -24,8 +24,10 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/portmacro.h>
+#include <freertos/semphr.h>
 #include <nvs.h>
 
+#include <atomic>
 #include <ctype.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -36,6 +38,16 @@ static const char *TAG = "IO";
 namespace {
 
 portMUX_TYPE s_wifi_profile_lock = portMUX_INITIALIZER_UNLOCKED;
+StaticSemaphore_t s_persist_mutex_buf;
+SemaphoreHandle_t s_persist_mutex = nullptr;
+
+static SemaphoreHandle_t ensurePersistMutex(void)
+{
+    if (s_persist_mutex == nullptr) {
+        s_persist_mutex = xSemaphoreCreateRecursiveMutexStatic(&s_persist_mutex_buf);
+    }
+    return s_persist_mutex;
+}
 
 constexpr const char *kConfigNvsNamespace = "device_config";
 constexpr const char *kConfigNvsKey = "config";
@@ -766,6 +778,7 @@ static void normalizeConfig(void)
     }
     // Keep entry 0 as the legacy primary credentials, then compact and
     // de-duplicate the remaining profiles while preserving priority order.
+    portENTER_CRITICAL(&s_wifi_profile_lock);
     copyBounded(s_config.wifi_profiles[0].ssid,
                 sizeof(s_config.wifi_profiles[0].ssid), s_config.wifi_ssid);
     copyBounded(s_config.wifi_profiles[0].password,
@@ -792,6 +805,7 @@ static void normalizeConfig(void)
         s_config.wifi_ssid[0] = '\0';
         s_config.wifi_password[0] = '\0';
     }
+    portEXIT_CRITICAL(&s_wifi_profile_lock);
     sanitizeString(s_config.server_host);
     sanitizeCallsign(s_config.callsign);
     s_config.device_mode = static_cast<uint8_t>(NRL_AUDIO_DEVICE_MODE);
@@ -885,32 +899,19 @@ static void normalizeConfig(void)
 
 static bool savePersistedConfig(void);
 
-// Deferred NVS persist for hot paths (rotary-encoder / touch volume sweeps
-// used to commit flash on every single step). Each NVS commit stalls the
-// MSPI bus for milliseconds and erases can take far longer; collapsing a
-// sweep into one commit 2 s after the last change removes both the flash
-// wear and the repeated stalls during audio playback.
-static esp_timer_handle_t s_deferred_save_timer = nullptr;
-
-static void deferredSaveTimerCb(void *) {
-    (void)savePersistedConfig();
-}
+// Deferred NVS persist for hot paths (rotary-encoder / touch volume / SSID
+// sweeps). Flushed from mainLoopTask (8 KB internal stack) via
+// EXTERNAL_RADIO_PollDeferredSave() rather than inside esp_timer (3.5 KB stack),
+// avoiding timer stack overflow and MSPI stalls on the timer dispatcher.
+static std::atomic<bool> s_deferred_save_pending{false};
+static std::atomic<uint32_t> s_deferred_save_due_ms{0u};
 
 static bool savePersistedConfigDebounced(void) {
-    if (s_deferred_save_timer == nullptr) {
-        const esp_timer_create_args_t args = {
-            .callback = deferredSaveTimerCb,
-            .arg = nullptr,
-            .dispatch_method = ESP_TIMER_TASK,
-            .name = "cfg_save",
-            .skip_unhandled_events = true,
-        };
-        if (esp_timer_create(&args, &s_deferred_save_timer) != ESP_OK) {
-            return savePersistedConfig();
-        }
-    }
-    (void)esp_timer_stop(s_deferred_save_timer);
-    return esp_timer_start_once(s_deferred_save_timer, 2000ULL * 1000ULL) == ESP_OK;
+    const uint32_t due = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL) + 2000u;
+    s_deferred_save_due_ms.store(due, std::memory_order_relaxed);
+    s_deferred_save_pending.store(true, std::memory_order_release);
+    CONFIG_NOTIFY_Bump();
+    return true;
 }
 
 static bool loadPersistedConfig(void)
@@ -1178,6 +1179,9 @@ static bool loadPersistedConfig(void)
 
 static bool savePersistedConfig(void)
 {
+    SemaphoreHandle_t mtx = ensurePersistMutex();
+    const bool locked = (mtx != nullptr) && (xSemaphoreTakeRecursive(mtx, portMAX_DELAY) == pdTRUE);
+    s_deferred_save_pending.store(false, std::memory_order_relaxed);
     normalizeConfig();
     PersistedExternalRadioConfig persisted = {};
     persisted.magic = kConfigMagic;
@@ -1269,6 +1273,7 @@ static bool savePersistedConfig(void)
     nvs_handle_t nvs = 0;
     if (nvs_open(kConfigNvsNamespace, NVS_READWRITE, &nvs) != ESP_OK) {
         ESP_LOGE(TAG, "device config NVS open failed");
+        if (locked) xSemaphoreGiveRecursive(mtx);
         return false;
     }
     const esp_err_t write_error = nvs_set_blob(
@@ -1279,9 +1284,11 @@ static bool savePersistedConfig(void)
     if (commit_error != ESP_OK) {
         ESP_LOGE(TAG, "device config NVS write failed: %s",
                  esp_err_to_name(commit_error));
+        if (locked) xSemaphoreGiveRecursive(mtx);
         return false;
     }
     CONFIG_NOTIFY_Bump(); // let the LCD UI refresh pages showing this config
+    if (locked) xSemaphoreGiveRecursive(mtx);
     return true;
 }
 
@@ -1720,9 +1727,29 @@ bool EXTERNAL_RADIO_SetMicVolume(const uint8_t value, const bool persist)
     s_config.mic_volume = value;
     applyAudioConfigToCodec();
     if (persist) {
-        return savePersistedConfig();
+        return savePersistedConfigDebounced();
     }
     return true;
+}
+
+bool EXTERNAL_RADIO_SaveConfigDebounced(void)
+{
+    EXTERNAL_RADIO_Init();
+    return savePersistedConfigDebounced();
+}
+
+void EXTERNAL_RADIO_PollDeferredSave(void)
+{
+    if (!s_deferred_save_pending.load(std::memory_order_acquire)) {
+        return;
+    }
+    const uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    const uint32_t due_ms = s_deferred_save_due_ms.load(std::memory_order_relaxed);
+    if (static_cast<int32_t>(now_ms - due_ms) >= 0) {
+        if (s_deferred_save_pending.exchange(false, std::memory_order_acq_rel)) {
+            (void)savePersistedConfig();
+        }
+    }
 }
 
 bool EXTERNAL_RADIO_SetVoxConfig(const bool enabled, const int open_db, const int close_db,

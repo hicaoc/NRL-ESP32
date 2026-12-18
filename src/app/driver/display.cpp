@@ -353,10 +353,10 @@ lv_obj_t *s_lbl_settings_mic = nullptr;
 lv_obj_t *s_lbl_settings_volume = nullptr;
 lv_obj_t *s_lbl_sensors = nullptr;
 lv_obj_t *s_lbl_i2c_scan = nullptr;
-char s_shown_sensors[256] = {};
-char s_shown_i2c_scan[1024] = {};
+NRL_PSRAM_BSS char s_shown_sensors[256];
+NRL_PSRAM_BSS char s_shown_i2c_scan[1024];
 uint32_t s_i2c_scan_revision = UINT32_MAX;
-char s_shown_music_path[256] = {};
+NRL_PSRAM_BSS char s_shown_music_path[256];
 bool s_shown_music_playing = false;
 size_t s_music_tap_index = SIZE_MAX;
 size_t s_music_hw_index = 0u;
@@ -399,7 +399,7 @@ uint32_t s_map_station_rev = UINT32_MAX;
 constexpr size_t kSstvMaxFiles = 24u;
 constexpr size_t kSstvNameLen = 48u;
 constexpr size_t kSstvRows = 6u;
-char s_sstv_files[kSstvMaxFiles][kSstvNameLen] = {};
+NRL_PSRAM_BSS char s_sstv_files[kSstvMaxFiles][kSstvNameLen];
 size_t s_sstv_file_count = 0u;
 size_t s_sstv_page = 0u;
 int s_sstv_selected = -1;
@@ -622,28 +622,28 @@ void saveMenuLanguage()
 
 // Cached on-screen text, so labels are only rewritten when a value changes.
 char s_shown_callsign[16] = {};
-char s_shown_ssid[160] = {};
+NRL_PSRAM_BSS char s_shown_ssid[160];
 char s_shown_time[16] = {};
 char s_shown_wifi[28] = {};
 char s_shown_vol[16] = {};
 char s_shown_batt[20] = {};
-char s_shown_ip[96] = {};
+NRL_PSRAM_BSS char s_shown_ip[96];
 #if NRL_BOARD == NRL_BOARD_BH4TDV_RF
-char s_shown_nrl_server[128] = {};
-char s_shown_fmo_server[128] = {};
+NRL_PSRAM_BSS char s_shown_nrl_server[128];
+NRL_PSRAM_BSS char s_shown_fmo_server[128];
 #endif
 char s_shown_cpu[12] = {};
 char s_shown_gps[16] = {};
 char s_shown_rf_rssi[12] = {};
 char s_shown_rf_cfg[64] = {};
-char s_shown_ota[160] = {}; // sized for a scrolling APRS monitor line
-char s_shown_signaling[160] = {};
+NRL_PSRAM_BSS char s_shown_ota[160]; // sized for a scrolling APRS monitor line
+NRL_PSRAM_BSS char s_shown_signaling[160];
 int s_shown_state = -1;  // caption: -1 unset, 0 standby, 1 last heard, 2 rx, 3 tx
 char s_shown_caption[32] = {};
 uint32_t s_shown_caption_color = UINT32_MAX;
 uint32_t s_shown_call_color = UINT32_MAX;
 bool s_shown_media = false;
-char s_cached_radio_path[256] = {};
+NRL_PSRAM_BSS char s_cached_radio_path[256];
 char s_cached_radio_name[RADIO_FAV_NAME_SIZE] = {};
 uint32_t s_radio_name_refresh_ms = 0u;
 
@@ -1439,12 +1439,15 @@ bool initTouch()
 
     esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_GT1151_CONFIG();
     io_cfg.scl_speed_hz = 400000;
+    io_cfg.transaction_timeout_ms = 100;
     if (esp_lcd_new_panel_io_i2c(i2c_bus, &io_cfg, &s_touch_io) != ESP_OK) {
         ESP_LOGW(TAG, "[LCD] touch IO init failed");
         return false;
     }
     if (esp_lcd_touch_new_i2c_gt1151(s_touch_io, &touch_cfg, &s_touch) != ESP_OK) {
         ESP_LOGW(TAG, "[LCD] GT1151 init failed");
+        esp_lcd_panel_io_del(s_touch_io);
+        s_touch_io = nullptr;
         return false;
     }
 

@@ -17,8 +17,11 @@
 #include <esp_mac.h>
 #include <esp_websocket_client.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <nvs.h>
+#include <atomic>
 
 #include <stdio.h>
 #include <string.h>
@@ -43,6 +46,15 @@ static volatile bool s_listening = false;
 static char s_session_id[48] = {};
 
 static esp_websocket_client_handle_t s_ws = nullptr;
+static StaticSemaphore_t s_ws_mutex_buf;
+static SemaphoreHandle_t s_ws_mutex = nullptr;
+static SemaphoreHandle_t ensure_ws_mutex(void)
+{
+    if (s_ws_mutex == nullptr) {
+        s_ws_mutex = xSemaphoreCreateMutexStatic(&s_ws_mutex_buf);
+    }
+    return s_ws_mutex;
+}
 static OpusVoiceEnc *s_enc = nullptr;
 static OpusVoiceDec *s_dec = nullptr;
 
@@ -53,6 +65,7 @@ static volatile size_t s_mic_tail = 0;
 
 static TaskHandle_t s_ai_task = nullptr;
 static volatile bool s_ai_task_run = false;
+static bool s_ai_task_caps = false;
 
 // Reassembly buffer for fragmented WS payloads (TTS Opus frames are small,
 // but the client may still split across events).
@@ -176,13 +189,15 @@ static void ws_event_handler(void *, esp_event_base_t, int32_t event_id, void *e
         }
         // Reassemble fragmented payloads (payload_offset/-len describe the
         // whole message; data_ptr/data_len this fragment).
-        if (data->payload_len <= 0 ||
-            static_cast<size_t>(data->payload_len) > sizeof(s_rx_buf)) {
-            break; // oversized: ignore
+        if (data->payload_len <= 0 || data->payload_offset < 0 || data->data_len <= 0 ||
+            static_cast<size_t>(data->payload_len) > sizeof(s_rx_buf) ||
+            static_cast<size_t>(data->payload_offset) + static_cast<size_t>(data->data_len) > sizeof(s_rx_buf)) {
+            break; // oversized or malformed offset: ignore
         }
         memcpy(s_rx_buf + data->payload_offset, data->data_ptr,
                static_cast<size_t>(data->data_len));
-        if (data->payload_offset + data->data_len < data->payload_len) {
+        if (static_cast<size_t>(data->payload_offset) + static_cast<size_t>(data->data_len) <
+            static_cast<size_t>(data->payload_len)) {
             break; // wait for the rest
         }
         if (data->op_code == 0x1) { // text
@@ -247,12 +262,28 @@ static void ai_task(void *)
         const int n = OPUS_VOICE_EncProcess(s_enc, frame, kOpusFrameSamples,
                                             encoded, sizeof(encoded));
         if (n > 0) {
-            (void)esp_websocket_client_send_bin(s_ws, reinterpret_cast<const char *>(encoded),
-                                                n, pdMS_TO_TICKS(1000));
+            SemaphoreHandle_t mtx = ensure_ws_mutex();
+            if (mtx != nullptr && xSemaphoreTake(mtx, pdMS_TO_TICKS(200)) == pdTRUE) {
+                if (s_ws != nullptr && esp_websocket_client_is_connected(s_ws)) {
+                    (void)esp_websocket_client_send_bin(s_ws, reinterpret_cast<const char *>(encoded),
+                                                        n, pdMS_TO_TICKS(500));
+                }
+                xSemaphoreGive(mtx);
+            }
         }
     }
+    if (s_enc != nullptr) {
+        OPUS_VOICE_EncClose(s_enc);
+        s_enc = nullptr;
+    }
+    const bool use_caps = s_ai_task_caps;
+    s_ai_task_caps = false;
     s_ai_task = nullptr;
-    vTaskDelete(nullptr);
+    if (use_caps) {
+        vTaskDeleteWithCaps(nullptr);
+    } else {
+        vTaskDelete(nullptr);
+    }
 }
 
 static bool ws_start(void)
@@ -306,10 +337,14 @@ static bool ws_start(void)
 
     if (s_ai_task == nullptr) {
         s_ai_task_run = true;
-        if (xTaskCreatePinnedToCore(ai_task, "ai_uplink", 6144, nullptr, 4, &s_ai_task, 0) != pdPASS) {
-            s_ai_task_run = false;
-            s_ai_task = nullptr;
-            ESP_LOGE(TAG, "ai task create failed");
+        s_ai_task_caps = true;
+        if (xTaskCreatePinnedToCoreWithCaps(ai_task, "ai_uplink", 12288, nullptr, 4, &s_ai_task, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
+            s_ai_task_caps = false;
+            if (xTaskCreatePinnedToCore(ai_task, "ai_uplink", 8192, nullptr, 4, &s_ai_task, 0) != pdPASS) {
+                s_ai_task_run = false;
+                s_ai_task = nullptr;
+                ESP_LOGE(TAG, "ai task create failed");
+            }
         }
     }
     ESP_LOGI(TAG, "connecting to %s", s_url);
@@ -321,13 +356,31 @@ static void ws_stop(void)
     s_listening = false;
     s_connected = false;
     s_ai_task_run = false;
-    for (int i = 0; i < 100 && s_ai_task != nullptr; ++i) {
+    AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_AI, false);
+    AudioRouter_SetRoute(AUDIO_SRC_AI, AUDIO_SINK_SPEAKER, false);
+    // Stop transport first so any blocked send_bin wakes promptly before waiting.
+    SemaphoreHandle_t mtx = ensure_ws_mutex();
+    esp_websocket_client_handle_t ws = nullptr;
+    if (mtx != nullptr && xSemaphoreTake(mtx, portMAX_DELAY) == pdTRUE) {
+        ws = s_ws;
+        s_ws = nullptr;
+        xSemaphoreGive(mtx);
+    } else {
+        ws = s_ws;
+        s_ws = nullptr;
+    }
+    if (ws != nullptr) {
+        (void)esp_websocket_client_stop(ws);
+    }
+    for (int i = 0; i < 400 && s_ai_task != nullptr; ++i) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
-    if (s_ws != nullptr) {
-        (void)esp_websocket_client_stop(s_ws);
-        (void)esp_websocket_client_destroy(s_ws);
-        s_ws = nullptr;
+    if (ws != nullptr) {
+        (void)esp_websocket_client_destroy(ws);
+    }
+    if (s_dec != nullptr) {
+        OPUS_VOICE_DecClose(s_dec);
+        s_dec = nullptr;
     }
 }
 

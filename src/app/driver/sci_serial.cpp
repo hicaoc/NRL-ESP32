@@ -5,6 +5,8 @@
 #include "serial_port_config.h"
 
 #include <driver/uart.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <esp_log.h>
 
 #include <string.h>
@@ -25,6 +27,22 @@ uint32_t s_sci_baud = 0u;
 uint8_t s_sci_data_bits = 0u;
 char s_sci_parity = '\0';
 uint8_t s_sci_stop_bits = 0u;
+
+static StaticSemaphore_t s_sci_mutex_buf;
+static SemaphoreHandle_t s_sci_mutex = nullptr;
+struct SciLock {
+    SemaphoreHandle_t mtx = nullptr;
+    SciLock() {
+        if (s_sci_mutex == nullptr) {
+            s_sci_mutex = xSemaphoreCreateRecursiveMutexStatic(&s_sci_mutex_buf);
+        }
+        mtx = s_sci_mutex;
+        if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
+    }
+    ~SciLock() {
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
+    }
+};
 
 static void stopDriver()
 {
@@ -111,6 +129,7 @@ extern "C" bool SCI_SERIAL_ApplyConfig(const uint32_t baud,
     return true;
 #endif
 
+    SciLock lock;
     if (baud == 0u || data_bits < 5u || data_bits > 8u ||
         (parity != 'N' && parity != 'E' && parity != 'O') ||
         (stop_bits != 1u && stop_bits != 2u)) {
@@ -184,6 +203,7 @@ extern "C" bool SCI_SERIAL_ReloadPins(void)
 #if defined(NRL_HAS_SCI_SERIAL) && !NRL_HAS_SCI_SERIAL
     return true;
 #endif
+    SciLock lock;
     stopDriver();
     return SCI_SERIAL_Init();
 }
@@ -194,6 +214,7 @@ extern "C" int SCI_SERIAL_Available(void)
     return 0;
 #endif
 
+    SciLock lock;
     SerialPortConfig serial{};
     SERIAL_PORT_CONFIG_Get(&serial);
     if (!serial.uart1_enabled || !SCI_SERIAL_Init()) {
@@ -214,6 +235,7 @@ extern "C" size_t SCI_SERIAL_Read(uint8_t *buffer, const size_t buffer_size)
     return 0u;
 #endif
 
+    SciLock lock;
     SerialPortConfig serial{};
     SERIAL_PORT_CONFIG_Get(&serial);
     if (!serial.uart1_enabled || buffer == nullptr || buffer_size == 0u ||
@@ -235,6 +257,7 @@ extern "C" size_t SCI_SERIAL_Write(const uint8_t *data, const size_t data_size)
     return 0u;
 #endif
 
+    SciLock lock;
     SerialPortConfig serial{};
     SERIAL_PORT_CONFIG_Get(&serial);
     if (!serial.uart1_enabled || data == nullptr || data_size == 0u ||

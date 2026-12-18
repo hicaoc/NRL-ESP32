@@ -84,6 +84,7 @@ size_t CW_SERVICE_GetLetterStats(CwLetterStat *out, size_t capacity);
 // The active custom set (empty string when unset).
 void CW_SERVICE_GetCustomCharset(char *out, size_t capacity);
 void CW_SERVICE_GetSnapshot(CwSnapshot *out);
+void CW_SERVICE_PollPersist(void);
 
 #else
 
@@ -114,5 +115,6 @@ inline void CW_SERVICE_GetSnapshot(CwSnapshot *out)
 {
     if (out != nullptr) *out = CwSnapshot{};
 }
+inline void CW_SERVICE_PollPersist(void) {}
 
 #endif

@@ -220,14 +220,15 @@ extern "C" bool COVER_FitRgb565(const uint8_t *src, const uint16_t src_w, const 
     }
     const uint32_t stride = (src_stride != 0u) ? src_stride
                                                : static_cast<uint32_t>(src_w) * 2u;
+    const uint32_t step_x = (static_cast<uint32_t>(src_w) << 16) / out_w;
     for (uint32_t y = 0; y < out_h; ++y) {
         const uint32_t sy = (y * src_h) / out_h;
-        const uint8_t *srow = src + sy * stride;
-        uint8_t *drow = buf + y * out_w * 2u;
+        const uint16_t *srow = reinterpret_cast<const uint16_t *>(src + sy * stride);
+        uint16_t *drow = reinterpret_cast<uint16_t *>(buf + y * out_w * 2u);
+        uint32_t acc_x = 0u;
         for (uint32_t x = 0; x < out_w; ++x) {
-            const uint32_t sx = (x * src_w) / out_w;
-            drow[x * 2u] = srow[sx * 2u];
-            drow[x * 2u + 1u] = srow[sx * 2u + 1u];
+            drow[x] = srow[acc_x >> 16];
+            acc_x += step_x;
         }
     }
     out->width = static_cast<uint16_t>(out_w);
@@ -375,9 +376,15 @@ extern "C" bool COVER_DecodeJpegHw(const uint8_t *jpeg, const size_t jpeg_size, 
 
 extern "C" void COVER_HwDecoderRelease(void)
 {
+    if (s_hw_lock != nullptr) {
+        xSemaphoreTake(s_hw_lock, portMAX_DELAY);
+    }
     heap_caps_free(s_hw_buf);
     s_hw_buf = nullptr;
     s_hw_buf_size = 0;
+    if (s_hw_lock != nullptr) {
+        xSemaphoreGive(s_hw_lock);
+    }
 }
 
 #else // !SOC_JPEG_CODEC_SUPPORTED

@@ -48,7 +48,7 @@
     radio: '电台',
     channel: '信道 (0-7)',
     callsign: '呼号',
-    callsignSsid: '呼号SSID',
+    callsignSsid: 'SSID',
     pttTimeout: 'PTT 超时 (秒, 5-3600)',
     voicePayloadBytes: '语音包大小 (字节, 160-500)',
     tailSuppressMs: '尾音消除 (毫秒, 0-5000, 0=关闭)',

@@ -11,6 +11,11 @@
 // touched by the LVGL render task, so PSRAM-first with an internal fallback
 // costs nothing measurable and keeps the internal heap for DMA/lwIP/WiFi.
 #include <esp_heap_caps.h>
+#include "driver/board_pins.h"
+
+#if defined(NRL_HAS_DISPLAY) && NRL_HAS_DISPLAY && !defined(CONFIG_LV_USE_CUSTOM_MALLOC)
+#error "Display boards must enable CONFIG_LV_USE_CUSTOM_MALLOC=y so LVGL allocates from PSRAM."
+#endif
 
 #if defined(CONFIG_LV_USE_CUSTOM_MALLOC)
 
@@ -57,6 +62,10 @@ extern "C" void lv_free_core(void *p)
 
 extern "C" void *lv_realloc_core(void *p, size_t new_size)
 {
+    if (new_size == 0u) {
+        heap_caps_free(p);
+        return nullptr;
+    }
     if (p == nullptr) {
         return alloc_psram_first(new_size);
     }

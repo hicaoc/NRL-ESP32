@@ -217,13 +217,14 @@ static inline void mic_hpf_reset(void) {
     s_mic_hpf2_y2 = 0.0f;
 }
 
+static volatile int32_t s_mic_pcm_gain_q10 = 1024;
+
 static inline int16_t mic_pcm_apply_gain(const int16_t sample) {
-    const int32_t gain_milli = static_cast<int32_t>(s_mic_pcm_gain_milli);
-    if (gain_milli == 1000) {
+    const int32_t gain_q10 = s_mic_pcm_gain_q10;
+    if (gain_q10 == 1024) {
         return sample;
     }
-    int32_t scaled = static_cast<int32_t>(sample) * gain_milli;
-    scaled = (scaled + (scaled >= 0 ? 500 : -500)) / 1000;
+    const int32_t scaled = (static_cast<int32_t>(sample) * gain_q10 + 512) >> 10;
     if (scaled > INT16_MAX) return INT16_MAX;
     if (scaled < INT16_MIN) return INT16_MIN;
     return static_cast<int16_t>(scaled);
@@ -559,10 +560,12 @@ static void maybe_i2s_path_heal(void) {
     s_i2s_path_heal_pending = false;
     ESP_LOGW(TAG, "i2s tx path heal: rebuilding clocking after stall");
     (void)i2s_channel_disable(s_i2s_tx);
+    s_i2s_tx_enabled = false;
     i2s_std_clk_config_t clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(s_i2s_output_rate_hz);
     clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
     const esp_err_t err = i2s_channel_reconfig_std_clock(s_i2s_tx, &clk_cfg);
     if (err == ESP_OK && i2s_channel_enable(s_i2s_tx) == ESP_OK) {
+        s_i2s_tx_enabled = true;
         i2s_clear_dma();
         ESP_LOGW(TAG, "i2s tx path heal done");
     } else {
@@ -570,9 +573,13 @@ static void maybe_i2s_path_heal(void) {
     }
 }
 
+static StaticSemaphore_t s_output_queue_mutex_buf;
+static StaticSemaphore_t s_voice_fifo_mutex_buf;
+static bool s_voice_fifo_playing[4] = {};
+
 static void output_queue_init(void) {
     if (s_output_queue_mutex == nullptr) {
-        s_output_queue_mutex = xSemaphoreCreateMutex();
+        s_output_queue_mutex = xSemaphoreCreateMutexStatic(&s_output_queue_mutex_buf);
     }
 }
 
@@ -584,13 +591,6 @@ static void output_queue_clear_locked(void) {
     s_output_queue_playing = false;
 }
 
-static void output_queue_set_prime(const size_t samples) {
-    output_queue_init();
-    if (s_output_queue_mutex == nullptr) return;
-    if (xSemaphoreTake(s_output_queue_mutex, pdMS_TO_TICKS(5)) != pdTRUE) return;
-    s_output_queue_prime_samples = samples;
-    xSemaphoreGive(s_output_queue_mutex);
-}
 
 static void aec_network_ref_clear(void) {
     memset(s_aec_network_ref, 0, sizeof(s_aec_network_ref));
@@ -625,7 +625,8 @@ static void aec_network_ref_push(const int16_t *src, const size_t sample_count) 
     }
 }
 
-static size_t output_queue_push(const int16_t *samples, size_t sample_count) {
+static size_t output_queue_push_ex(const int16_t *samples, size_t sample_count,
+                                   const bool update_prime, const size_t prime_samples) {
     if (samples == nullptr || sample_count == 0) {
         return 0;
     }
@@ -638,12 +639,23 @@ static size_t output_queue_push(const int16_t *samples, size_t sample_count) {
     if (xSemaphoreTake(s_output_queue_mutex, pdMS_TO_TICKS(5)) != pdTRUE) {
         return 0;
     }
+    if (update_prime) {
+        s_output_queue_prime_samples = prime_samples;
+    }
 
-    size_t written = 0;
-    while (written < sample_count && s_output_queue_count < kOutputQueueSamples) {
-        s_output_queue[s_output_queue_tail] = samples[written++];
-        s_output_queue_tail = (s_output_queue_tail + 1u) % kOutputQueueSamples;
-        ++s_output_queue_count;
+    const size_t space = kOutputQueueSamples - s_output_queue_count;
+    const size_t written = (sample_count < space) ? sample_count : space;
+    if (written > 0u) {
+        const size_t first = (written <= kOutputQueueSamples - s_output_queue_tail)
+                                 ? written
+                                 : (kOutputQueueSamples - s_output_queue_tail);
+        memcpy(s_output_queue + s_output_queue_tail, samples, first * sizeof(int16_t));
+        const size_t second = written - first;
+        if (second > 0u) {
+            memcpy(s_output_queue, samples + first, second * sizeof(int16_t));
+        }
+        s_output_queue_tail = (s_output_queue_tail + written) % kOutputQueueSamples;
+        s_output_queue_count += written;
     }
     // Cap playback latency: after a producer burst or an MSPI bus stall the
     // backlog would otherwise persist forever (the consumer is realtime-paced)
@@ -659,6 +671,10 @@ static size_t output_queue_push(const int16_t *samples, size_t sample_count) {
 
     xSemaphoreGive(s_output_queue_mutex);
     return written;
+}
+
+static size_t output_queue_push(const int16_t *samples, size_t sample_count) {
+    return output_queue_push_ex(samples, sample_count, false, 0u);
 }
 
 static size_t output_queue_pop_frame(int16_t *dst, const size_t sample_count) {
@@ -688,11 +704,18 @@ static size_t output_queue_pop_frame(int16_t *dst, const size_t sample_count) {
         s_output_queue_playing = true;
     }
 
-    size_t read = 0;
-    while (read < sample_count && s_output_queue_count > 0) {
-        dst[read++] = s_output_queue[s_output_queue_head];
-        s_output_queue_head = (s_output_queue_head + 1u) % kOutputQueueSamples;
-        --s_output_queue_count;
+    const size_t read = (sample_count < s_output_queue_count) ? sample_count : s_output_queue_count;
+    if (read > 0u) {
+        const size_t first = (read <= kOutputQueueSamples - s_output_queue_head)
+                                 ? read
+                                 : (kOutputQueueSamples - s_output_queue_head);
+        memcpy(dst, s_output_queue + s_output_queue_head, first * sizeof(int16_t));
+        const size_t second = read - first;
+        if (second > 0u) {
+            memcpy(dst + first, s_output_queue, second * sizeof(int16_t));
+        }
+        s_output_queue_head = (s_output_queue_head + read) % kOutputQueueSamples;
+        s_output_queue_count -= read;
     }
     if (read < sample_count) {
         if (s_output_queue_playing) {
@@ -850,7 +873,7 @@ static bool speaker_voice_arbitrate(const int idx) {
 
 static void voice_fifo_push(const int idx, const int16_t *samples, size_t count) {
     if (s_voice_fifo_mutex == nullptr) {
-        s_voice_fifo_mutex = xSemaphoreCreateMutex();
+        s_voice_fifo_mutex = xSemaphoreCreateMutexStatic(&s_voice_fifo_mutex_buf);
     }
     if (s_voice_fifo_mutex == nullptr ||
         xSemaphoreTake(s_voice_fifo_mutex, pdMS_TO_TICKS(5)) != pdTRUE) {
@@ -869,48 +892,64 @@ static void voice_fifo_push(const int idx, const int16_t *samples, size_t count)
         s_voice_fifo_head[idx] = static_cast<uint16_t>((s_voice_fifo_head[idx] + drop) % kVoiceFifoSamples);
         s_voice_fifo_count[idx] -= static_cast<uint16_t>(drop);
     }
-    size_t tail = (s_voice_fifo_head[idx] + s_voice_fifo_count[idx]) % kVoiceFifoSamples;
-    for (size_t i = 0; i < count; ++i) {
-        fifo[tail] = samples[i];
-        tail = (tail + 1u) % kVoiceFifoSamples;
+    const size_t tail = (s_voice_fifo_head[idx] + s_voice_fifo_count[idx]) % kVoiceFifoSamples;
+    const size_t first = (count <= kVoiceFifoSamples - tail) ? count : (kVoiceFifoSamples - tail);
+    memcpy(fifo + tail, samples, first * sizeof(int16_t));
+    const size_t second = count - first;
+    if (second > 0u) {
+        memcpy(fifo, samples + first, second * sizeof(int16_t));
     }
     s_voice_fifo_count[idx] += static_cast<uint16_t>(count);
     s_voice_last_active_ms[idx] = (uint32_t)(esp_timer_get_time() / 1000ULL);
     xSemaphoreGive(s_voice_fifo_mutex);
 }
 
-// Pop up to `count` samples from one voice FIFO into dst; returns the count.
-// With fewer than the prime threshold buffered, report zero (jitter gap).
-static size_t voice_fifo_pop(const int idx, int16_t *dst, const size_t count) {
-    if (s_voice_fifo_mutex == nullptr ||
-        xSemaphoreTake(s_voice_fifo_mutex, pdMS_TO_TICKS(5)) != pdTRUE) {
-        return 0;
-    }
-    size_t n = 0;
-    if (s_voice_fifo_count[idx] >= kVoiceFifoPrimeSamples) {
-        n = s_voice_fifo_count[idx] < count ? s_voice_fifo_count[idx] : count;
-        const int16_t *fifo = s_voice_fifo[idx];
-        size_t head = s_voice_fifo_head[idx];
-        for (size_t i = 0; i < n; ++i) {
-            dst[i] = fifo[head];
-            head = (head + 1u) % kVoiceFifoSamples;
+// Pop up to `count` samples from one voice FIFO under s_voice_fifo_mutex.
+// Uses playing hysteresis (matching s_output_queue_playing) so once primed at
+// >= kVoiceFifoPrimeSamples the FIFO drains smoothly down to 0 without 10 ms gaps.
+static size_t voice_fifo_pop_locked(const int idx, int16_t *dst, const size_t count) {
+    if (!s_voice_fifo_playing[idx]) {
+        if (s_voice_fifo_count[idx] < kVoiceFifoPrimeSamples) {
+            return 0u;
         }
-        s_voice_fifo_head[idx] = static_cast<uint16_t>(head);
-        s_voice_fifo_count[idx] -= static_cast<uint16_t>(n);
+        s_voice_fifo_playing[idx] = true;
     }
-    xSemaphoreGive(s_voice_fifo_mutex);
+    const size_t avail = s_voice_fifo_count[idx];
+    if (avail == 0u) {
+        s_voice_fifo_playing[idx] = false;
+        return 0u;
+    }
+    const size_t n = (avail < count) ? avail : count;
+    const int16_t *fifo = s_voice_fifo[idx];
+    const size_t head = s_voice_fifo_head[idx];
+    const size_t first = (n <= kVoiceFifoSamples - head) ? n : (kVoiceFifoSamples - head);
+    memcpy(dst, fifo + head, first * sizeof(int16_t));
+    const size_t second = n - first;
+    if (second > 0u) {
+        memcpy(dst + first, fifo, second * sizeof(int16_t));
+    }
+    s_voice_fifo_head[idx] = static_cast<uint16_t>((head + n) % kVoiceFifoSamples);
+    s_voice_fifo_count[idx] -= static_cast<uint16_t>(n);
+    if (s_voice_fifo_count[idx] == 0u) {
+        s_voice_fifo_playing[idx] = false;
+    }
     return n;
 }
 
 static void voice_mix_accumulate(int16_t *frame, const size_t count) {
+    if (s_voice_fifo_mutex == nullptr ||
+        xSemaphoreTake(s_voice_fifo_mutex, pdMS_TO_TICKS(5)) != pdTRUE) {
+        return;
+    }
     int16_t tmp[kFrameSamples];
     for (int v = 0; v < 4; ++v) {
-        const size_t n = voice_fifo_pop(v, tmp, count);
+        const size_t n = voice_fifo_pop_locked(v, tmp, count);
         for (size_t i = 0; i < n; ++i) {
             const int32_t sum = static_cast<int32_t>(frame[i]) + tmp[i];
             frame[i] = sum > 32767 ? 32767 : (sum < -32768 ? -32768 : static_cast<int16_t>(sum));
         }
     }
+    xSemaphoreGive(s_voice_fifo_mutex);
 }
 
 static void speaker_sink_write(uint8_t source_id,
@@ -927,8 +966,8 @@ static void speaker_sink_write(uint8_t source_id,
             return;
         }
     }
-    output_queue_set_prime(voice_idx >= 0 ? kNetworkVoicePrimeSamples : 0u);
-    (void)AUDIO_QueueOutputSamples(samples, sample_count);
+    (void)output_queue_push_ex(samples, sample_count, true,
+                               voice_idx >= 0 ? kNetworkVoicePrimeSamples : 0u);
 }
 
 static void ensure_speaker_sink_registered(void) {
@@ -1448,42 +1487,44 @@ extern "C" bool AUDIO_GetMicHpfEnabled(void) {
 }
 
 extern "C" void AUDIO_MicHpfSelfTest(float *dc_out_rms, float *square_out_rms) {
-    const bool was_enabled = s_mic_hpf_enabled;
-    s_mic_hpf_enabled = false;
-    vTaskDelay(pdMS_TO_TICKS(30));
-    const float saved[8] = {s_mic_hpf1_x1, s_mic_hpf1_x2, s_mic_hpf1_y1, s_mic_hpf1_y2,
-                            s_mic_hpf2_x1, s_mic_hpf2_x2, s_mic_hpf2_y1, s_mic_hpf2_y2};
-    static int16_t buf[kFrameSamples];
-    double acc = 0.0;
-
-    mic_hpf_reset();
-    s_mic_hpf_enabled = true;
+    // Run on private local biquad state so live mic audio is never disturbed.
+    auto run_local = [](int16_t *buf, const size_t n, float (&st)[8]) {
+        float x11 = st[0], x12 = st[1], y11 = st[2], y12 = st[3];
+        float x21 = st[4], x22 = st[5], y21 = st[6], y22 = st[7];
+        for (size_t i = 0; i < n; ++i) {
+            const float x = static_cast<float>(buf[i]);
+            const float y1 = kMicHpf1B0 * x + kMicHpf1B1 * x11 + kMicHpf1B2 * x12
+                             - kMicHpf1A1 * y11 - kMicHpf1A2 * y12;
+            x12 = x11; x11 = x; y12 = y11; y11 = y1;
+            const float y = kMicHpf2B0 * y1 + kMicHpf2B1 * x21 + kMicHpf2B2 * x22
+                            - kMicHpf2A1 * y21 - kMicHpf2A2 * y22;
+            x22 = x21; x21 = y1; y22 = y21; y21 = y;
+            int32_t out = static_cast<int32_t>(y);
+            if (out > INT16_MAX) out = INT16_MAX;
+            else if (out < INT16_MIN) out = INT16_MIN;
+            buf[i] = static_cast<int16_t>(out);
+        }
+        st[0] = x11; st[1] = x12; st[2] = y11; st[3] = y12;
+        st[4] = x21; st[5] = x22; st[6] = y21; st[7] = y22;
+    };
+    int16_t buf[kFrameSamples];
+    float st[8] = {};
+    float acc = 0.0f;
     for (int rep = 0; rep < 20; ++rep) {
         for (size_t i = 0; i < kFrameSamples; ++i) buf[i] = 2000;
-        mic_hpf_apply(buf, kFrameSamples);
+        run_local(buf, kFrameSamples, st);
     }
-    for (size_t i = 0; i < kFrameSamples; ++i) acc += static_cast<double>(buf[i]) * buf[i];
-    if (dc_out_rms != nullptr) *dc_out_rms = static_cast<float>(sqrt(acc / kFrameSamples));
+    for (size_t i = 0; i < kFrameSamples; ++i) acc += static_cast<float>(buf[i]) * static_cast<float>(buf[i]);
+    if (dc_out_rms != nullptr) *dc_out_rms = sqrtf(acc / static_cast<float>(kFrameSamples));
 
-    mic_hpf_reset();
+    memset(st, 0, sizeof(st));
     for (int rep = 0; rep < 20; ++rep) {
         for (size_t i = 0; i < kFrameSamples; ++i) buf[i] = (i & 1u) ? 8000 : -8000;
-        mic_hpf_apply(buf, kFrameSamples);
+        run_local(buf, kFrameSamples, st);
     }
-    acc = 0.0;
-    for (size_t i = 0; i < kFrameSamples; ++i) acc += static_cast<double>(buf[i]) * buf[i];
-    if (square_out_rms != nullptr) *square_out_rms = static_cast<float>(sqrt(acc / kFrameSamples));
-
-    s_mic_hpf_enabled = false;
-    s_mic_hpf1_x1 = saved[0];
-    s_mic_hpf1_x2 = saved[1];
-    s_mic_hpf1_y1 = saved[2];
-    s_mic_hpf1_y2 = saved[3];
-    s_mic_hpf2_x1 = saved[4];
-    s_mic_hpf2_x2 = saved[5];
-    s_mic_hpf2_y1 = saved[6];
-    s_mic_hpf2_y2 = saved[7];
-    s_mic_hpf_enabled = was_enabled;
+    acc = 0.0f;
+    for (size_t i = 0; i < kFrameSamples; ++i) acc += static_cast<float>(buf[i]) * static_cast<float>(buf[i]);
+    if (square_out_rms != nullptr) *square_out_rms = sqrtf(acc / static_cast<float>(kFrameSamples));
 }
 
 extern "C" void AUDIO_SetMicPcmGain(const uint16_t gain_milli) {
@@ -1492,6 +1533,7 @@ extern "C" void AUDIO_SetMicPcmGain(const uint16_t gain_milli) {
                                     : 1000u;
     if (s_mic_pcm_gain_milli != normalized) {
         s_mic_pcm_gain_milli = normalized;
+        s_mic_pcm_gain_q10 = (static_cast<int32_t>(normalized) * 1024 + 500) / 1000;
         ESP_LOGI(TAG, "mic PCM gain=%u.%03ux",
                  static_cast<unsigned>(normalized / 1000u),
                  static_cast<unsigned>(normalized % 1000u));
@@ -1578,14 +1620,20 @@ extern "C" bool AUDIO_RecordMicAndPlayback(uint32_t durationMs) {
 
     if (durationMs == 0U) {
         durationMs = 3000U;
+    } else if (durationMs > 30000U) {
+        durationMs = 30000U;
     }
 
-    size_t total_samples = (static_cast<size_t>(kSampleRate) * durationMs) / 1000U;
+    size_t total_samples = static_cast<size_t>((static_cast<uint64_t>(kSampleRate) * durationMs) / 1000ULL);
     if (total_samples == 0U) {
         total_samples = kFrameSamples;
     }
 
-    int16_t *recorded = static_cast<int16_t *>(malloc(total_samples * sizeof(int16_t)));
+    int16_t *recorded = static_cast<int16_t *>(
+        heap_caps_malloc(total_samples * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!recorded) {
+        recorded = static_cast<int16_t *>(malloc(total_samples * sizeof(int16_t)));
+    }
     if (!recorded) {
         return false;
     }

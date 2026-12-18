@@ -11,6 +11,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <atomic>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -77,8 +79,8 @@ struct MediaDecoder {
     // PCM ring: the out-port release callback (pipeline task) produces,
     // MEDIA_DECODER_Decode (player task) consumes.
     uint8_t *ring;
-    volatile size_t ring_head;
-    volatile size_t ring_tail;
+    std::atomic<size_t> ring_head;
+    std::atomic<size_t> ring_tail;
     volatile bool abort;     // set by Close to unblock the release callback
     volatile bool opened;    // pipeline reported OPENING (source IO is up)
     volatile bool finished;  // pipeline FINISHED / last PCM payload seen
@@ -89,7 +91,7 @@ struct MediaDecoder {
     bool wait_full;          // file semantics: block for a full Decode chunk
     size_t prebuffer_bytes;  // PCM bytes required before the first Decode
     bool started;            // prebuffer/info gate already ran
-    bool info_valid;
+    std::atomic<bool> info_valid;
     MediaDecoderInfo info;
     // Underrun telemetry: the PCM ring ran dry while the player still needed
     // bytes (audible gap on I2S). Counted per event, logged at 1 Hz at most,
@@ -168,15 +170,18 @@ static bool open_local_pcm_wav(const char *path, MediaDecoder *d)
             info.channels = static_cast<uint8_t>(channels);
             info.bits_per_sample = static_cast<uint8_t>(bits);
             have_fmt = true;
-            const long skip = static_cast<long>(size - sizeof(fmt) + (size & 1u));
-            if (skip > 0 && fseek(file, skip, SEEK_CUR) != 0) {
+            const uint64_t skip_u64 = static_cast<uint64_t>(size - sizeof(fmt)) + (size & 1u);
+            if (skip_u64 > static_cast<uint64_t>(LONG_MAX)) {
+                break;
+            }
+            if (skip_u64 > 0u && fseek(file, static_cast<long>(skip_u64), SEEK_CUR) != 0) {
                 break;
             }
         } else if (memcmp(chunk, "data", 4) == 0 && have_fmt) {
             d->pcm_wav = file;
             d->pcm_wav_remaining = size;
             d->info = info;
-            d->info_valid = true;
+            d->info_valid.store(true, std::memory_order_release);
             d->opened = true;
             d->started = true;
             d->wait_full = true;
@@ -187,8 +192,9 @@ static bool open_local_pcm_wav(const char *path, MediaDecoder *d)
                      static_cast<unsigned long>(size));
             return true;
         } else {
-            const long skip = static_cast<long>(size + (size & 1u));
-            if (fseek(file, skip, SEEK_CUR) != 0) {
+            const uint64_t skip_u64 = static_cast<uint64_t>(size) + (size & 1u);
+            if (skip_u64 > static_cast<uint64_t>(LONG_MAX) ||
+                fseek(file, static_cast<long>(skip_u64), SEEK_CUR) != 0) {
                 break;
             }
         }
@@ -507,8 +513,8 @@ static int mdec_release_write(void *handle, esp_gmf_payload_t *load, int block_t
             // and "Job failed" on every intentional playback stop.
             return ESP_GMF_IO_ABORT;
         }
-        const size_t head = d->ring_head;
-        const size_t tail = d->ring_tail;
+        const size_t head = d->ring_head.load(std::memory_order_relaxed);
+        const size_t tail = d->ring_tail.load(std::memory_order_acquire);
         const size_t used = (head + kRingBytes - tail) % kRingBytes;
         const size_t free_space = kRingBytes - 1u - used;
         if (free_space == 0u) {
@@ -525,7 +531,7 @@ static int mdec_release_write(void *handle, esp_gmf_payload_t *load, int block_t
             chunk = left;
         }
         memcpy(d->ring + head, src, chunk);
-        d->ring_head = (head + chunk) % kRingBytes;
+        d->ring_head.store((head + chunk) % kRingBytes, std::memory_order_release);
         src += chunk;
         left -= chunk;
     }
@@ -553,7 +559,7 @@ static esp_gmf_err_t mdec_event_cb(esp_gmf_event_pkt_t *pkt, void *ctx)
             d->info.sample_rate_hz = static_cast<uint32_t>(snd->sample_rates);
             d->info.channels = static_cast<uint8_t>(snd->channels);
             d->info.bits_per_sample = static_cast<uint8_t>(snd->bits);
-            d->info_valid = true;
+            d->info_valid.store(true, std::memory_order_release);
         }
     }
     return ESP_GMF_ERR_OK;
@@ -613,6 +619,9 @@ extern "C" MediaDecoder *MEDIA_DECODER_Open(
     if (out_port == nullptr ||
         esp_gmf_pipeline_reg_el_port(d->pipe, "aud_dec", ESP_GMF_IO_DIR_WRITER,
                                      out_port) != ESP_GMF_ERR_OK) {
+        if (out_port != nullptr) {
+            esp_gmf_port_deinit(out_port);
+        }
         ESP_LOGE(TAG, "out port register failed");
         MEDIA_DECODER_Close(d);
         return nullptr;
@@ -717,7 +726,8 @@ extern "C" int MEDIA_DECODER_Decode(MediaDecoder *d, const uint8_t **pcm_out,
         if (d->prebuffer_bytes > 0u) {
             const int64_t wait_started_us = esp_timer_get_time();
             while (!d->finished && !d->error && !decoder_stop_requested(d)) {
-                const size_t used = (d->ring_head + kRingBytes - d->ring_tail) % kRingBytes;
+                const size_t used = (d->ring_head.load(std::memory_order_acquire) + kRingBytes -
+                                     d->ring_tail.load(std::memory_order_relaxed)) % kRingBytes;
                 const bool target_reached = used >= d->prebuffer_bytes;
                 const int64_t max_wait_us = d->source_is_smb
                                                 ? kSmbPrebufferMaxWaitUs
@@ -739,7 +749,7 @@ extern "C" int MEDIA_DECODER_Decode(MediaDecoder *d, const uint8_t **pcm_out,
         // The first decoded frame's REPORT_INFO carries the real PCM format;
         // wait for it so GetInfo is valid right after the first Decode.
         const int64_t info_wait_us = esp_timer_get_time();
-        while (!d->info_valid && !d->finished && !d->error &&
+        while (!d->info_valid.load(std::memory_order_acquire) && !d->finished && !d->error &&
                !decoder_stop_requested(d) &&
                esp_timer_get_time() - info_wait_us < kInfoMaxWaitUs) {
             vTaskDelay(pdMS_TO_TICKS(20));
@@ -755,8 +765,8 @@ extern "C" int MEDIA_DECODER_Decode(MediaDecoder *d, const uint8_t **pcm_out,
             }
             break;
         }
-        const size_t head = d->ring_head;
-        const size_t tail = d->ring_tail;
+        const size_t head = d->ring_head.load(std::memory_order_acquire);
+        const size_t tail = d->ring_tail.load(std::memory_order_relaxed);
         const size_t used = (head + kRingBytes - tail) % kRingBytes;
         if (used == 0u) {
             if (d->error) {
@@ -803,7 +813,7 @@ extern "C" int MEDIA_DECODER_Decode(MediaDecoder *d, const uint8_t **pcm_out,
             chunk = kOutputBufferBytes - got;
         }
         memcpy(s_out_buffer + got, d->ring + tail, chunk);
-        d->ring_tail = (tail + chunk) % kRingBytes;
+        d->ring_tail.store((tail + chunk) % kRingBytes, std::memory_order_release);
         got += chunk;
         if (got >= want || got >= kOutputBufferBytes) {
             break;

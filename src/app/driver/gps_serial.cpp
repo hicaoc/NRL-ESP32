@@ -3,6 +3,8 @@
 #include "serial_port_config.h"
 
 #include <driver/uart.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <esp_log.h>
 
 #include <string.h>
@@ -43,6 +45,16 @@ bool buildConfig(const SerialPortConfig &serial, uart_config_t *out)
     return true;
 }
 
+StaticSemaphore_t s_uart_mutex_buf;
+SemaphoreHandle_t s_uart_mutex = nullptr;
+SemaphoreHandle_t ensureUartMutex()
+{
+    if (s_uart_mutex == nullptr) {
+        s_uart_mutex = xSemaphoreCreateRecursiveMutexStatic(&s_uart_mutex_buf);
+    }
+    return s_uart_mutex;
+}
+
 void stopDriver()
 {
     if (s_driver_installed) uart_driver_delete(kGpsPort);
@@ -54,18 +66,28 @@ void stopDriver()
 
 extern "C" bool GPS_SERIAL_Init(void)
 {
+    SemaphoreHandle_t mtx = ensureUartMutex();
+    if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
     SerialPortConfig serial{};
     SERIAL_PORT_CONFIG_Get(&serial);
     if (!serial.uart2_enabled) {
         stopDriver();
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
         return true;
     }
-    if (s_ready) return true;
+    if (s_ready) {
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
+        return true;
+    }
     uart_config_t cfg{};
-    if (!buildConfig(serial, &cfg)) return false;
+    if (!buildConfig(serial, &cfg)) {
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
+        return false;
+    }
 
     if (uart_driver_install(kGpsPort, kRxBufferBytes, 0, 0, nullptr, 0) != ESP_OK) {
         ESP_LOGE(TAG, "UART2 driver install failed");
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
         return false;
     }
     s_driver_installed = true;
@@ -74,6 +96,7 @@ extern "C" bool GPS_SERIAL_Init(void)
                      UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK) {
         stopDriver();
         ESP_LOGE(TAG, "UART2 config failed");
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
         return false;
     }
     s_ready = true;
@@ -82,26 +105,40 @@ extern "C" bool GPS_SERIAL_Init(void)
              static_cast<unsigned>(serial.uart2_data_bits), serial.uart2_parity,
              static_cast<unsigned>(serial.uart2_stop_bits),
              serial.uart2_rx_pin, serial.uart2_tx_pin);
+    if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
     return true;
 }
 
 extern "C" void GPS_SERIAL_Stop(void)
 {
+    SemaphoreHandle_t mtx = ensureUartMutex();
+    if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
     stopDriver();
+    if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
 }
 
 extern "C" bool GPS_SERIAL_ReloadConfig(void)
 {
+    SemaphoreHandle_t mtx = ensureUartMutex();
+    if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
     stopDriver();
-    return GPS_SERIAL_Init();
+    const bool ok = GPS_SERIAL_Init();
+    if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
+    return ok;
 }
 
 extern "C" size_t GPS_SERIAL_Read(uint8_t *buffer, const size_t buffer_size)
 {
+    if (buffer == nullptr || buffer_size == 0u) return 0u;
+    SemaphoreHandle_t mtx = ensureUartMutex();
+    if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
     SerialPortConfig serial{};
     SERIAL_PORT_CONFIG_Get(&serial);
-    if (!serial.uart2_enabled || buffer == nullptr || buffer_size == 0u ||
-        !GPS_SERIAL_Init()) return 0u;
-    const int got = uart_read_bytes(kGpsPort, buffer, buffer_size, 0);
-    return got > 0 ? static_cast<size_t>(got) : 0u;
+    size_t ret = 0u;
+    if (serial.uart2_enabled && GPS_SERIAL_Init()) {
+        const int got = uart_read_bytes(kGpsPort, buffer, buffer_size, 0);
+        ret = got > 0 ? static_cast<size_t>(got) : 0u;
+    }
+    if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
+    return ret;
 }

@@ -15,7 +15,9 @@
 #include "../services/ai_assistant.h"
 #include "../services/aprs_service.h"
 #include "../services/cellular_rndis_service.h"
+#include "../services/cw_service.h"
 #include "../services/signaling_service.h"
+#include "../lib/nrl_psram.h"
 #include "../services/espnow_link.h"
 #include "../services/lan_discovery.h"
 #include "../services/video_call.h"
@@ -146,7 +148,8 @@ static WifiConnResult connectSavedWifiLight()
     if (count == 1u) return last;
 
     constexpr size_t kProvScanSlots = 24u;
-    NrlWifiScanResult scanned[kProvScanSlots] = {};
+    NRL_PSRAM_BSS static NrlWifiScanResult scanned[kProvScanSlots];
+    memset(scanned, 0, sizeof(scanned));
     const bool scan_ok = nrlWifiScanStartBlocking(5000u);
     const size_t scanned_count = scan_ok ? nrlWifiScanGetCache(scanned, kProvScanSlots) : 0u;
     bool attempted[EXTERNAL_RADIO_MAX_WIFI_PROFILES] = {};
@@ -218,11 +221,17 @@ static void initSystem()
     // INVALID_STATE. Doing them here keeps boot ordering deterministic.
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        nvs_flash_init();
+        const esp_err_t erase_err = nvs_flash_erase();
+        if (erase_err != ESP_OK) {
+            ESP_LOGE(TAG, "nvs_flash_erase failed: %s", esp_err_to_name(erase_err));
+        }
+        err = nvs_flash_init();
     }
-    esp_netif_init();
-    esp_event_loop_create_default();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs_flash_init failed: %s", esp_err_to_name(err));
+    }
+    (void)esp_netif_init();
+    (void)esp_event_loop_create_default();
 
     // Persistent NRL/FMO discovery cache in the final LittleFS partition.
     // Older app-only OTA layouts do not have it; discovery still works in RAM.
@@ -465,23 +474,23 @@ static bool initFullApp()
     SIGNALING_Init();
     logDramMark("signaling");
 
-    // FMO-V4 MQTT/SAS link. It reuses the board-neutral audio router and
-    // starts disabled until certificates and a server are selected in /fmo.
-    if (!FMO_Init()) {
-        ESP_LOGE(TAG, "FMO service initialization failed.");
-    }
-    logDramMark("fmo");
-    // FMO QSO 呼叫信令（APRS APFMO0 消息）：1s tick 驱动状态机；
-    // 收包挂点在 fmo_service 的发现连接与 MQTT 订阅里。
-    // 先建 QSO（栈 12 KB）：内部 RAM 碎片下先满足大块，bcast 的 8 KB
-    // 才能塞进剩余空隙。
-    if (!FMO_QSO_Init()) {
-        ESP_LOGE(TAG, "FMO QSO signaling initialization failed.");
-    }
-    // FMO-V4 STATION server broadcast: idles until enabled in /fmo and
-    // the super-on-own-server gates hold.
-    if (!FMO_STATION_BCAST_Init()) {
-        ESP_LOGE(TAG, "FMO station broadcast initialization failed.");
+    // FMO-V4 MQTT/SAS link + QSO + STATION broadcast consume ~44 KB of internal
+    // DRAM task stacks + Opus codecs. Only bring them up when the global FMO
+    // feature switch is enabled; toggling it ON in /features initializes them
+    // lazily without needing a reboot.
+    if (WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO)) {
+        if (!FMO_Init()) {
+            ESP_LOGE(TAG, "FMO service initialization failed.");
+        }
+        logDramMark("fmo");
+        if (!FMO_QSO_Init()) {
+            ESP_LOGE(TAG, "FMO QSO signaling initialization failed.");
+        }
+        if (!FMO_STATION_BCAST_Init()) {
+            ESP_LOGE(TAG, "FMO station broadcast initialization failed.");
+        }
+    } else {
+        ESP_LOGI(TAG, "FMO globally OFF; deferred 44 KB worker tasks");
     }
 
     s_full_app_started = true;
@@ -692,7 +701,7 @@ static void pollProvisioningStart()
     s_prov_attempt_generation = s_seen_config_generation;
     s_prov_connect_running = true;
     s_prov_connect_done = false;
-    if (xTaskCreatePinnedToCore(provWifiConnectTask, "prov_wifi", 4096, nullptr, 3,
+    if (xTaskCreatePinnedToCore(provWifiConnectTask, "prov_wifi", 6144, nullptr, 3,
                                 nullptr, 0) != pdPASS) {
         // Fallback inline if heap cannot spawn the temporary worker.
         s_prov_connect_result = connectSavedWifiLight();
@@ -732,6 +741,8 @@ static void mainLoopTask(void *)
                      static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
         }
+        EXTERNAL_RADIO_PollDeferredSave();
+        CW_SERVICE_PollPersist();
         if (!s_loop_profile_enabled) {
             STATUS_IO_Poll();
             WifiConfigPortal_Poll();

@@ -89,6 +89,9 @@ esp_http_client_handle_t radio_open_stream(radio_stream_t *io, const char *url,
     const bool hint = s_insecure_host_valid && strcmp(host, s_insecure_host) == 0;
     const int first = hint ? 1 : 0;
     for (int insecure = first; insecure < 2; ++insecure) {
+        if (io->stop_requested != nullptr && *io->stop_requested) {
+            return nullptr;
+        }
         esp_http_client_config_t cfg = {};
         cfg.url = url;
         cfg.timeout_ms = timeout_ms;
@@ -240,6 +243,7 @@ esp_gmf_err_t _radio_reload(esp_gmf_io_handle_t handle, const char *new_uri)
 
 esp_gmf_err_t _radio_delete(esp_gmf_obj_handle_t handle)
 {
+    (void)_radio_close(reinterpret_cast<esp_gmf_io_handle_t>(handle));
     void *cfg = OBJ_GET_CFG(handle);
     if (cfg != nullptr) {
         esp_gmf_oal_free(cfg);

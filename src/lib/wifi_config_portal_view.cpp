@@ -521,10 +521,10 @@ std::string WifiConfigPortalView_BuildNetworkSection(const ExternalRadioConfig *
     std::string wifi_options;
     bool current_ssid_found = false;
     for (size_t i = 0; i < scan_count; ++i) {
-        const std::string escaped = htmlEscape(scan_entries[i].ssid.c_str());
+        const std::string escaped = htmlEscape(scan_entries[i].ssid);
         std::string option = std::string(kWifiConfigPortalWifiOptionTemplate);
         replaceToken(option, "{{VALUE}}", escaped);
-        if (strcmp(scan_entries[i].ssid.c_str(), config->wifi_ssid) == 0) {
+        if (strcmp(scan_entries[i].ssid, config->wifi_ssid) == 0) {
             current_ssid_found = true;
             replaceToken(option, "{{SELECTED}}", " selected");
         }
@@ -1310,8 +1310,8 @@ std::string WifiConfigPortalView_BuildSetupPage(const ExternalRadioConfig *confi
         list_html = "<div class=\"hint setup-empty\" data-i18n=\"setupNoScan\">No networks listed yet. Tap Rescan or enter SSID below.</div>";
     } else {
         for (size_t i = 0; i < scan_count; ++i) {
-            const std::string escaped = htmlEscape(scan_entries[i].ssid.c_str());
-            const bool selected = (config != nullptr && strcmp(scan_entries[i].ssid.c_str(), config->wifi_ssid) == 0);
+            const std::string escaped = htmlEscape(scan_entries[i].ssid);
+            const bool selected = (config != nullptr && strcmp(scan_entries[i].ssid, config->wifi_ssid) == 0);
             const char *rssi_cls = (scan_entries[i].rssi >= -65) ? "strong"
                                    : (scan_entries[i].rssi >= -78 ? "medium" : "weak");
             list_html += "<button type=\"button\" class=\"setup-wifi-item";

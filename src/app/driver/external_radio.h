@@ -185,6 +185,8 @@ bool EXTERNAL_RADIO_SetCallsign(const char *value, bool persist);
 bool EXTERNAL_RADIO_ValidateCallsign(const char *raw, char *reason, size_t reason_size);
 bool EXTERNAL_RADIO_SetCallsignSsid(uint8_t value, bool persist);
 bool EXTERNAL_RADIO_SetMicVolume(uint8_t value, bool persist);
+bool EXTERNAL_RADIO_SaveConfigDebounced(void);
+void EXTERNAL_RADIO_PollDeferredSave(void);
 bool EXTERNAL_RADIO_SetMicPcmGain(uint16_t gain_milli, bool persist);
 bool EXTERNAL_RADIO_SetLineOutVolume(uint8_t value, bool persist);
 bool EXTERNAL_RADIO_ResetAudioConfig(bool persist);

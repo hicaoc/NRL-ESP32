@@ -1013,7 +1013,8 @@ button.danger-outline:hover:not(:disabled) {
   width: 0%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--ok) 0%, var(--ok) 65%, var(--warn) 85%, var(--danger) 100%);
-  transition: width 0.14s linear;
+  transition: width 0.08s linear;
+  will-change: width;
 }
 
 .vu-peak {
@@ -1024,7 +1025,8 @@ button.danger-outline:hover:not(:disabled) {
   left: 0%;
   background: var(--ink);
   opacity: 0.7;
-  transition: left 0.18s ease-out;
+  transition: left 0.1s ease-out;
+  will-change: left;
 }
 
 .vu-scale {

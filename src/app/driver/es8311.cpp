@@ -13,6 +13,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -833,6 +834,15 @@ extern "C" bool ES8311_WriteReg(const uint8_t reg, const uint8_t value) {
     return es8311_write_reg(reg, value);
 }
 
+static StaticSemaphore_t s_codec_mutex_buf;
+static SemaphoreHandle_t s_codec_mutex = nullptr;
+static SemaphoreHandle_t es8311_mutex(void) {
+    if (s_codec_mutex == nullptr) {
+        s_codec_mutex = xSemaphoreCreateRecursiveMutexStatic(&s_codec_mutex_buf);
+    }
+    return s_codec_mutex;
+}
+
 extern "C" bool ES8311_SetAudioMode(const AUDIO_Mode_t mode) {
     if (!ES8311_Init()) {
         return false;
@@ -864,10 +874,13 @@ extern "C" bool ES8311_SetReceiveMode(void) {
 extern "C" bool ES8311_HifiAcquire(const uint32_t sample_rate_hz,
                                     const uint8_t bits_per_sample,
                                     const uint8_t channels) {
+    SemaphoreHandle_t mtx = es8311_mutex();
+    if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
     Es8311ClockConfig unused = {};
     if (!s_es8311_ready || s_hifi_active || bits_per_sample != 16u ||
         channels != 2u ||
         !es8311_clock_config_for_rate(sample_rate_hz, &unused)) {
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
         return false;
     }
 
@@ -901,6 +914,7 @@ extern "C" bool ES8311_HifiAcquire(const uint32_t sample_rate_hz,
         (void)es8311_set_dac_mute(false);
         s_hifi_active = false;
         (void)AUDIO_StartPassthrough();
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
         return false;
     }
 
@@ -914,6 +928,7 @@ extern "C" bool ES8311_HifiAcquire(const uint32_t sample_rate_hz,
              static_cast<unsigned long>(sample_rate_hz),
              static_cast<unsigned>(bits_per_sample),
              static_cast<unsigned>(channels));
+    if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
     return true;
 }
 
@@ -945,7 +960,10 @@ extern "C" bool ES8311_HifiWrite(const void *pcm, const size_t bytes) {
 }
 
 extern "C" bool ES8311_HifiRelease(void) {
+    SemaphoreHandle_t mtx = es8311_mutex();
+    if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
     if (!s_hifi_active) {
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
         return true;
     }
 
@@ -964,6 +982,7 @@ extern "C" bool ES8311_HifiRelease(void) {
     ESP_LOGI(TAG, "hifi: released (voice path %s)",
              (output_restored && codec_restored && restarted)
                  ? "restored" : "RESTORE FAILED");
+    if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
     return output_restored && codec_restored && restarted;
 }
 
@@ -1054,21 +1073,25 @@ extern "C" bool ES8311_ApplyAudioConfig(const uint8_t mic_volume,
     s_adceq_b1 = adceq_b1 & kAdcEqCoefficientMask;
     s_adceq_b2 = adceq_b2 & kAdcEqCoefficientMask;
 
+    SemaphoreHandle_t mtx = es8311_mutex();
+    if (mtx != nullptr) xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
     if (!s_es8311_ready) {
         ESP_LOGI(TAG, "audio config pending: mic=0x%02X line_out=0x%02X hp_drive=%u",
                  static_cast<unsigned>(s_mic_volume),
                  static_cast<unsigned>(s_line_out_volume),
                  s_hp_drive_enabled ? 1u : 0u);
+        if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
         return true;
     }
 
     // Apply independent register groups without short-circuiting so a transient
     // I2C NAK in DAC/DRC/EQ writes cannot skip ADC core or REG17 volume writes,
     // and skip 32 bytes of EQ coefficient traffic whenever EQ is bypassed.
+    const uint8_t dac_mute_reg = s_clock_transition ? kEs8311DacMuteMask : kEs8311DacUnmute;
     const bool dac_ok =
         es8311_config_dac_output_path(kEs8311PowerUpDac,
                                       es8311_output_drive_reg(),
-                                      kEs8311DacUnmute,
+                                      dac_mute_reg,
                                       s_line_out_volume);
     const bool drc_ok = es8311_apply_drc_config();
     const bool daceq_ok = s_dac_eq_bypass ? true : es8311_apply_daceq_coefficients();
@@ -1084,5 +1107,6 @@ extern "C" bool ES8311_ApplyAudioConfig(const uint8_t mic_volume,
                  adc_core_ok ? 1u : 0u, adceq_ok ? 1u : 0u,
                  static_cast<unsigned>(reg17), reg17_ok ? 1u : 0u);
     }
+    if (mtx != nullptr) xSemaphoreGiveRecursive(mtx);
     return ok;
 }

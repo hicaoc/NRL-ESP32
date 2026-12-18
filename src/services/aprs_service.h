@@ -216,6 +216,11 @@ uint32_t APRS_SERVICE_GetLastPacket(char *out, size_t out_size);
 // callsign/SSID plus message/status text for packets without a position.
 uint32_t APRS_SERVICE_GetLastSummary(char *out, size_t out_size);
 
+// Batch NVS persist: collapses multiple APRS_SERVICE_Set*() calls (e.g. /save_aprs)
+// into a single NVS blob write/commit to eliminate flash wear bursts.
+void APRS_SERVICE_BeginBatch(void);
+void APRS_SERVICE_EndBatch(void);
+
 #ifdef __cplusplus
 }
 #endif

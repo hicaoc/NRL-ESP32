@@ -421,7 +421,11 @@ static void handleCommand(char *command)
         return;
     }
 
-    ESP_LOGI(TAG, "rx: %s", command);
+    if (strncasecmp(command, "SET WIFI_PASS=", 14) == 0 || strncasecmp(command, "WIFI_PASS=", 10) == 0) {
+        ESP_LOGI(TAG, "rx: <wifi password redacted>");
+    } else {
+        ESP_LOGI(TAG, "rx: %s", command);
+    }
 
     if (strcasecmp(command, "HELP") == 0 || strcmp(command, "?") == 0) {
         sendHelp();
@@ -630,16 +634,22 @@ bool BLEConfig_Init(void)
     // the default TX power. Larger advertising payloads cap out around 31 B
     // anyway for legacy 4.2 advertising.
 
+    static ConfigServerCallbacks s_server_cbs;
+    static ConfigRxCallbacks s_rx_cbs;
+
     s_server = NimBLEDevice::createServer();
     if (s_server == nullptr) {
         ESP_LOGE(TAG, "server create failed");
+        NimBLEDevice::deinit(true);
         return false;
     }
-    s_server->setCallbacks(new ConfigServerCallbacks());
+    s_server->setCallbacks(&s_server_cbs);
 
     NimBLEService *service = s_server->createService(kServiceUuid);
     if (service == nullptr) {
         ESP_LOGE(TAG, "service create failed");
+        NimBLEDevice::deinit(true);
+        s_server = nullptr;
         return false;
     }
 
@@ -649,10 +659,14 @@ bool BLEConfig_Init(void)
                                          NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     if (s_tx == nullptr || s_rx == nullptr) {
         ESP_LOGE(TAG, "characteristic create failed");
+        NimBLEDevice::deinit(true);
+        s_server = nullptr;
+        s_tx = nullptr;
+        s_rx = nullptr;
         return false;
     }
 
-    s_rx->setCallbacks(new ConfigRxCallbacks());
+    s_rx->setCallbacks(&s_rx_cbs);
     s_tx->setValue(NRL_FIRMWARE_BANNER " BLE config");
 
     NimBLEAdvertising *advertising = NimBLEDevice::getAdvertising();
@@ -927,7 +941,7 @@ static void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if
         srvc_id.id.uuid.len = ESP_UUID_LEN_128;
         memcpy(srvc_id.id.uuid.uuid.uuid128, kNusServiceUuid128, 16);
         srvc_id.is_primary = true;
-        esp_ble_gatts_create_service(gatts_if, &srvc_id, 4);
+        esp_ble_gatts_create_service(gatts_if, &srvc_id, 8);
         break;
     }
     case ESP_GATTS_CREATE_EVT: {
@@ -959,8 +973,15 @@ static void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if
                                    ESP_GATT_CHAR_PROP_BIT_READ,
                                    nullptr, &tx_ctrl);
         } else {
-            // TX added; store its value handle and start the service.
-            s_tx_val_handle = param->add_char.attr_handle + 1;
+            // TX added; attr_handle is already the value handle in Bluedroid.
+            s_tx_val_handle = param->add_char.attr_handle;
+            esp_bt_uuid_t cccd_uuid = {};
+            cccd_uuid.len = ESP_UUID_LEN_16;
+            cccd_uuid.uuid.uuid16 = ESP_GATT_UUID_CHAR_CLIENT_CONFIG;
+            esp_attr_control_t cccd_ctrl = {.auto_rsp = ESP_GATT_AUTO_RSP};
+            esp_ble_gatts_add_char_descr(s_service_handle, &cccd_uuid,
+                                         ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE,
+                                         nullptr, &cccd_ctrl);
             esp_ble_gatts_start_service(s_service_handle);
         }
         break;
@@ -1109,12 +1130,22 @@ bool BLEConfig_Init(void)
         esp_err_t err = esp_bluedroid_init();
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "bluedroid init: %s", esp_err_to_name(err));
+            if (s_controller_up) {
+                esp_bt_controller_disable();
+                esp_bt_controller_deinit();
+                s_controller_up = false;
+            }
             return false;
         }
         err = esp_bluedroid_enable();
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "bluedroid enable: %s", esp_err_to_name(err));
             esp_bluedroid_deinit();
+            if (s_controller_up) {
+                esp_bt_controller_disable();
+                esp_bt_controller_deinit();
+                s_controller_up = false;
+            }
             return false;
         }
     }
@@ -1210,8 +1241,13 @@ void BLEConfig_Poll(void)
         BLEConfig_ReportWifiResult(true);
     }
 
-    if (!s_client_connected && !s_advertising) {
-        esp_ble_gap_start_advertising(&s_adv_params);
+    static uint32_t s_last_adv_kick_ms = 0u;
+    if (s_adv_data_configured && !s_client_connected && !s_advertising) {
+        const uint32_t now_adv = nowMsBle();
+        if (now_adv - s_last_adv_kick_ms >= 2000u) {
+            s_last_adv_kick_ms = now_adv;
+            esp_ble_gap_start_advertising(&s_adv_params);
+        }
     }
 
     if (s_list_pending) {

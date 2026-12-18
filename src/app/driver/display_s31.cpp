@@ -65,7 +65,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/semphr.h>
+#include <freertos/idf_additions.h>
 #include <freertos/task.h>
+#include <atomic>
 #include <lvgl.h>
 
 static const char *TAG = "LCD_S31";
@@ -396,10 +398,10 @@ lv_obj_t *s_lbl_fmo_address = nullptr;
 lv_obj_t *s_lbl_fmo_population = nullptr;
 size_t s_fmo_option_count = 0u;
 char *s_fmo_options = nullptr;
-char s_shown_fmo_link[96] = {};
-char s_shown_fmo_name[128] = {};
-char s_shown_fmo_address[96] = {};
-char s_shown_fmo_population[64] = {};
+NRL_PSRAM_BSS char s_shown_fmo_link[96];
+NRL_PSRAM_BSS char s_shown_fmo_name[128];
+NRL_PSRAM_BSS char s_shown_fmo_address[96];
+NRL_PSRAM_BSS char s_shown_fmo_population[64];
 lv_obj_t *s_dd_nrl_server = nullptr;
 lv_obj_t *s_lbl_nrl_name = nullptr;
 lv_obj_t *s_lbl_nrl_address = nullptr;
@@ -407,9 +409,9 @@ lv_obj_t *s_lbl_nrl_population = nullptr;
 NrlServerInfo *s_nrl_servers = nullptr;
 size_t s_nrl_server_count = 0u;
 char *s_nrl_options = nullptr;
-char s_shown_nrl_name[128] = {};
-char s_shown_nrl_address[96] = {};
-char s_shown_nrl_population[64] = {};
+NRL_PSRAM_BSS char s_shown_nrl_name[128];
+NRL_PSRAM_BSS char s_shown_nrl_address[96];
+NRL_PSRAM_BSS char s_shown_nrl_population[64];
 // TX-codec tags in the top-right corner of the Home PTT buttons.
 lv_obj_t *s_lbl_ptt_codec = nullptr;
 lv_obj_t *s_lbl_eptt_codec = nullptr;
@@ -426,7 +428,7 @@ char s_shown_cpu[16] = {};
 uint32_t s_clr_cpu = 0xFFFFFFFFu;
 void *s_fb_bench = nullptr;                       // fb0, for the FB benchmark
 volatile bool s_force_invalidate = false;         // repaint after the benchmark
-char s_shown_espnow_status[128] = {};
+NRL_PSRAM_BSS char s_shown_espnow_status[128];
 // Auxiliary half of the split Home PTT: 0=none, 1=ESP-NOW, 2=FMO. FMO takes
 // precedence when both optional links are enabled, keeping the requested two
 // stacked buttons instead of shrinking the touch targets to three rows.
@@ -448,7 +450,7 @@ lv_obj_t *s_btn_music_mode_label = nullptr;
 lv_obj_t *s_list_music = nullptr;
 lv_obj_t *s_img_music_cover = nullptr;
 lv_obj_t *s_lbl_music_icon = nullptr;
-char s_shown_music_path[256] = {}; // matches the player/playlist path limit
+NRL_PSRAM_BSS char s_shown_music_path[256]; // matches the player/playlist path limit
 char s_shown_music_format[40] = {};
 bool s_shown_music_playing = false;
 
@@ -462,12 +464,12 @@ TaskHandle_t s_music_cover_task = nullptr;
 SemaphoreHandle_t s_music_cover_lock = nullptr;
 uint32_t s_music_cover_req_seq = 0;
 uint32_t s_music_cover_pending_seq = 0;
-char s_music_cover_req_path[256] = {};
+NRL_PSRAM_BSS char s_music_cover_req_path[256];
 uint8_t *s_music_cover_req_jpeg = nullptr;
 size_t s_music_cover_req_jpeg_size = 0;
 CoverBitmap s_music_cover_pending = {};
-char s_music_cover_pending_path[256] = {};
-char s_music_cover_loaded_path[256] = {};
+NRL_PSRAM_BSS char s_music_cover_pending_path[256];
+NRL_PSRAM_BSS char s_music_cover_loaded_path[256];
 
 // Video-call page: remote JPEG frames decode through the same cover decoder
 // into this bitmap; s_video_shown_seq tracks the last rendered frame.
@@ -476,19 +478,19 @@ lv_obj_t *s_lbl_ai_status = nullptr;
 lv_obj_t *s_btn_ai_talk_label = nullptr;
 lv_obj_t *s_btn_ai_talk = nullptr;
 lv_obj_t *s_sw_ai = nullptr;
-char s_shown_ai_status[224] = {};
+NRL_PSRAM_BSS char s_shown_ai_status[224];
 
 // APRS page: master switch, status line and the stations-heard list.
 lv_obj_t *s_sw_aprs = nullptr;
 lv_obj_t *s_lbl_aprs_status = nullptr;
 lv_obj_t *s_lbl_aprs_list = nullptr;
-char s_shown_aprs_status[128] = {};
+NRL_PSRAM_BSS char s_shown_aprs_status[128];
 // APRS manual-message page: draft fields survive page switches.
 lv_obj_t *s_ta_aprs_dest = nullptr;
 lv_obj_t *s_ta_aprs_text = nullptr;
 char s_aprs_msg_dest[12] = {};
 char s_aprs_msg_text[72] = {};
-char s_shown_aprs_list[704] = {};
+NRL_PSRAM_BSS char s_shown_aprs_list[704];
 uint32_t s_aprs_seen_revision = 0u;
 uint32_t s_aprs_last_refresh_ms = 0u;
 
@@ -3661,7 +3663,9 @@ void ensureMusicCoverTask()
         }
     }
     if (s_music_cover_task == nullptr) {
-        if (xTaskCreatePinnedToCore(musicCoverTask, "music_cover", 6144,
+        if (xTaskCreatePinnedToCoreWithCaps(musicCoverTask, "music_cover", 6144,
+                                            nullptr, 3, &s_music_cover_task, 0, MALLOC_CAP_SPIRAM) != pdPASS &&
+            xTaskCreatePinnedToCore(musicCoverTask, "music_cover", 6144,
                                     nullptr, 3, &s_music_cover_task, 0) != pdPASS) {
             s_music_cover_task = nullptr;
         }
@@ -4014,17 +4018,21 @@ void videoViewTask(void *)
         if (worked && iter_ms > 100) {
             delay_ms = static_cast<uint32_t>(iter_ms > 4000 ? 4000 : iter_ms);
         }
-        vTaskDelay(pdMS_TO_TICKS(delay_ms));
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(delay_ms));
     }
 
     s_video_view_task = nullptr;
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
 }
 
 void stopVideoView()
 {
     s_video_view_run = false;
-    for (int i = 0; i < 100 && s_video_view_task != nullptr; ++i) {
+    TaskHandle_t task = s_video_view_task;
+    if (task != nullptr) {
+        xTaskNotifyGive(task);
+    }
+    for (int i = 0; i < 500 && s_video_view_task != nullptr; ++i) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     if (s_video_view_lock != nullptr) {
@@ -4050,8 +4058,8 @@ void startVideoView()
         return;
     }
     s_video_view_run = true;
-    if (xTaskCreatePinnedToCore(videoViewTask, "video_view", 6144, nullptr, 3,
-                                &s_video_view_task, 1) != pdPASS) {
+    if (xTaskCreatePinnedToCoreWithCaps(videoViewTask, "video_view", 6144, nullptr, 3,
+                                        &s_video_view_task, 1, MALLOC_CAP_SPIRAM) != pdPASS) {
         s_video_view_run = false;
         s_video_view_task = nullptr;
         ESP_LOGE(TAG, "video view task create failed");
@@ -5465,7 +5473,8 @@ void setSsidDelta(int delta)
         ssid = 99;
     }
     if (ssid != static_cast<int>(cfg->callsign_ssid)) {
-        EXTERNAL_RADIO_SetCallsignSsid(static_cast<uint8_t>(ssid), true);
+        EXTERNAL_RADIO_SetCallsignSsid(static_cast<uint8_t>(ssid), false);
+        EXTERNAL_RADIO_SaveConfigDebounced();
         if (s_ta_callsign_ssid != nullptr) {
             char text[8] = {};
             snprintf(text, sizeof(text), "%d", ssid);
@@ -5481,7 +5490,7 @@ void wifiScanTask(void *)
     s_wifi_scan_complete = true;
     s_wifi_scan_running = false;
     s_wifi_scan_task = nullptr;
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
 }
 
 void scanWifiForDropdown()
@@ -5500,11 +5509,10 @@ void scanWifiForDropdown()
         lv_label_set_text(s_lbl_form_status, tr("Scanning WiFi..."));
         lv_obj_set_style_text_color(s_lbl_form_status, lv_color_hex(kColorWarn), 0);
     }
-    lv_timer_handler();
 
     s_wifi_scan_running = true;
-    const BaseType_t created = xTaskCreatePinnedToCore(wifiScanTask, "wifi_scan_ui", 8192, nullptr, 4,
-                                                       &s_wifi_scan_task, 0);
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(wifiScanTask, "wifi_scan_ui", 8192, nullptr, 4,
+                                                               &s_wifi_scan_task, 0, MALLOC_CAP_SPIRAM);
     if (created != pdPASS) {
         s_wifi_scan_task = nullptr;
         s_wifi_scan_running = false;
@@ -7579,10 +7587,30 @@ extern "C" void Display_SetProvisioningMode(bool enabled)
     lv_refr_now(nullptr);
 }
 
+// Deferred from bridgeTask (AT+FONT) to Display_Poll() on mainLoopTask so LVGL
+// widgets are never torn down or created concurrently across FreeRTOS tasks.
+static std::atomic<int> s_pending_font_engine{-1};
+
 extern "C" void Display_Poll(void)
 {
     if (!s_ready) {
         return;
+    }
+    const int req_font = s_pending_font_engine.exchange(-1, std::memory_order_acq_rel);
+    if (req_font == DISPLAY_CJK_FONT_BITMAP) {
+        s_font_ui_16.fallback = &lv_font_cjk_16;
+        s_font_ui_20.fallback = &lv_font_cjk_20;
+        s_cjk_font_engine = DISPLAY_CJK_FONT_BITMAP;
+        rebuildCurrentPage();
+    } else if (req_font == DISPLAY_CJK_FONT_FREETYPE) {
+#if LV_USE_FREETYPE
+        if (ensureFreetypeFonts()) {
+            s_font_ui_16.fallback = s_ft_font_16;
+            s_font_ui_20.fallback = s_ft_font_20;
+            s_cjk_font_engine = DISPLAY_CJK_FONT_FREETYPE;
+            rebuildCurrentPage();
+        }
+#endif
     }
     const uint32_t now = millis();
     if (s_provisioning_mode) {
@@ -7725,21 +7753,12 @@ extern "C" bool Display_SetCjkFontEngine(const int engine)
         return false;
     }
     if (engine == DISPLAY_CJK_FONT_BITMAP) {
-        s_font_ui_16.fallback = &lv_font_cjk_16;
-        s_font_ui_20.fallback = &lv_font_cjk_20;
-        s_cjk_font_engine = DISPLAY_CJK_FONT_BITMAP;
-        rebuildCurrentPage();
+        s_pending_font_engine.store(DISPLAY_CJK_FONT_BITMAP, std::memory_order_release);
         return true;
     }
     if (engine == DISPLAY_CJK_FONT_FREETYPE) {
 #if LV_USE_FREETYPE
-        if (!ensureFreetypeFonts()) {
-            return false;
-        }
-        s_font_ui_16.fallback = s_ft_font_16;
-        s_font_ui_20.fallback = s_ft_font_20;
-        s_cjk_font_engine = DISPLAY_CJK_FONT_FREETYPE;
-        rebuildCurrentPage();
+        s_pending_font_engine.store(DISPLAY_CJK_FONT_FREETYPE, std::memory_order_release);
         return true;
 #else
         return false;

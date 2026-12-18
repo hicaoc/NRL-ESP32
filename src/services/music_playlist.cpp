@@ -7,6 +7,7 @@
 
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <nvs.h>
 
@@ -70,6 +71,15 @@ static char (*s_favs)[kMaxPathLen] = s_fav_storage;
 static size_t s_fav_count = 0;
 static PlaylistRepeatMode s_repeat_mode = PLAYLIST_REPEAT_LIST;
 static portMUX_TYPE s_scan_state_lock = portMUX_INITIALIZER_UNLOCKED;
+static StaticSemaphore_t s_fav_mutex_buf;
+static SemaphoreHandle_t s_fav_mutex = nullptr;
+static SemaphoreHandle_t ensure_fav_mutex(void)
+{
+    if (s_fav_mutex == nullptr) {
+        s_fav_mutex = xSemaphoreCreateMutexStatic(&s_fav_mutex_buf);
+    }
+    return s_fav_mutex;
+}
 
 // Persistent scan worker on a static PSRAM stack, same pattern as
 // music_player's player task: it only walks SD/FatFS directories and never
@@ -291,12 +301,16 @@ static void save_favorites_to_sd()
 
 static void load_favorites_from_sd()
 {
+    SemaphoreHandle_t mtx = ensure_fav_mutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
     s_fav_count = 0;
     if (!STORAGE_SdMounted()) {
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return;
     }
     FILE *file = fopen(kFavoritesFile, "r");
     if (file == nullptr) {
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return;
     }
     char line[kMaxPathLen + 8];
@@ -315,6 +329,7 @@ static void load_favorites_from_sd()
         ++s_fav_count;
     }
     fclose(file);
+    if (mtx != nullptr) xSemaphoreGive(mtx);
 }
 
 // Scan body shared by the synchronous legacy API and the scan worker: fills
@@ -818,7 +833,11 @@ extern "C" PlaylistRepeatMode PLAYLIST_ToggleRepeatMode(void)
 
 extern "C" size_t PLAYLIST_FavoriteCount(void)
 {
-    return s_fav_count;
+    SemaphoreHandle_t mtx = ensure_fav_mutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
+    const size_t n = s_fav_count;
+    if (mtx != nullptr) xSemaphoreGive(mtx);
+    return n;
 }
 
 extern "C" bool PLAYLIST_IsFavorite(const char *path)
@@ -826,12 +845,17 @@ extern "C" bool PLAYLIST_IsFavorite(const char *path)
     if (path == nullptr || path[0] == '\0' || s_favs == nullptr) {
         return false;
     }
+    SemaphoreHandle_t mtx = ensure_fav_mutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
+    bool found = false;
     for (size_t i = 0; i < s_fav_count; ++i) {
         if (strcmp(s_favs[i], path) == 0) {
-            return true;
+            found = true;
+            break;
         }
     }
-    return false;
+    if (mtx != nullptr) xSemaphoreGive(mtx);
+    return found;
 }
 
 extern "C" bool PLAYLIST_ToggleFavorite(const char *path)
@@ -839,27 +863,34 @@ extern "C" bool PLAYLIST_ToggleFavorite(const char *path)
     if (!STORAGE_SdMounted() || path == nullptr || path[0] == '\0') {
         return false;
     }
+    SemaphoreHandle_t mtx = ensure_fav_mutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
+    bool need_rescan = false;
     for (size_t i = 0; i < s_fav_count; ++i) {
         if (strcmp(s_favs[i], path) == 0) {
             memmove(&s_favs[i], &s_favs[i + 1], (s_fav_count - i - 1u) * kMaxPathLen);
             --s_fav_count;
             save_favorites_to_sd();
-            // Rescan-on-favorites stays on the legacy session, as before.
-            if (strcmp(s_sessions[PLAYLIST_CLIENT_LEGACY].current_dir, kFavoritesDir) == 0) {
+            need_rescan = (strcmp(s_sessions[PLAYLIST_CLIENT_LEGACY].current_dir, kFavoritesDir) == 0);
+            if (mtx != nullptr) xSemaphoreGive(mtx);
+            if (need_rescan) {
                 (void)PLAYLIST_Scan();
             }
             return true;
         }
     }
     if (s_fav_count >= PLAYLIST_FAV_MAX) {
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return false;
     }
     const int written = snprintf(s_favs[s_fav_count], kMaxPathLen, "%s", path);
     if (written <= 0 || static_cast<size_t>(written) >= kMaxPathLen) {
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return false;
     }
     ++s_fav_count;
     save_favorites_to_sd();
+    if (mtx != nullptr) xSemaphoreGive(mtx);
     return true;
 }
 

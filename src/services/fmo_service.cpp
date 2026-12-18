@@ -153,6 +153,17 @@ static int64_t s_server_last_save_us = 0;
 static OpusVoiceDec *s_opus_decoder = nullptr;
 static OpusVoiceEnc *s_opus_encoder = nullptr;
 static bool s_tx_active = false;
+static StaticSemaphore_t s_tx_mutex_buf;
+static SemaphoreHandle_t s_tx_mutex = nullptr;
+static SemaphoreHandle_t ensureTxMutex(void)
+{
+    if (s_tx_mutex == nullptr) {
+        s_tx_mutex = xSemaphoreCreateMutexStatic(&s_tx_mutex_buf);
+    }
+    return s_tx_mutex;
+}
+enum MqttFragTopic : uint8_t { kFragNone = 0, kFragRaw = 1, kFragQso = 2 };
+static MqttFragTopic s_mqtt_frag_topic = kFragNone;
 static volatile bool s_ptt_held = false;
 static int16_t s_tx_pcm[kOpusFrameSamples];
 static size_t s_tx_pcm_count = 0u;
@@ -527,7 +538,7 @@ static bool decodeBlock(void *, const FmoFrameCodec codec, const uint8_t *data,
                         const size_t data_size, const int16_t adpcm_sample,
                         const uint8_t adpcm_index)
 {
-    int16_t pcm[960];
+    NRL_PSRAM_BSS static int16_t pcm[960];
     int samples = -1;
     if (codec == FMO_FRAME_ADPCM) {
         samples = static_cast<int>(decodeAdpcm(data, data_size, adpcm_sample,
@@ -754,7 +765,16 @@ static void mqttEvent(void *, esp_event_base_t, const int32_t event_id,
         portEXIT_CRITICAL(&s_lock);
         STATUS_IO_SetFmoPttActive(false);
     } else if (event_id == MQTT_EVENT_DATA) {
-        if (rawTopic(event)) {
+        if (event->current_data_offset == 0) {
+            if (rawTopic(event)) {
+                s_mqtt_frag_topic = kFragRaw;
+            } else if (qsoRecordTopic(event)) {
+                s_mqtt_frag_topic = kFragQso;
+            } else {
+                s_mqtt_frag_topic = kFragNone;
+            }
+        }
+        if (s_mqtt_frag_topic == kFragRaw) {
             if (event->current_data_offset == 0) {
                 s_raw_size = 0u;
                 s_raw_expected = event->total_data_len > 0 &&
@@ -767,6 +787,7 @@ static void mqttEvent(void *, esp_event_base_t, const int32_t event_id,
                 s_raw_size + static_cast<size_t>(event->data_len) > s_raw_expected) {
                 s_raw_size = 0u;
                 s_raw_expected = 0u;
+                s_mqtt_frag_topic = kFragNone;
                 return;
             }
             memcpy(s_raw + s_raw_size, event->data,
@@ -776,8 +797,9 @@ static void mqttEvent(void *, esp_event_base_t, const int32_t event_id,
                 processRaw(s_raw, s_raw_size);
                 s_raw_size = 0u;
                 s_raw_expected = 0u;
+                s_mqtt_frag_topic = kFragNone;
             }
-        } else if (qsoRecordTopic(event)) {
+        } else if (s_mqtt_frag_topic == kFragQso) {
             // 分块重组（与 FMO/RAW 相同的模式，缓冲小得多）。
             if (event->current_data_offset == 0) {
                 s_qso_record_size = 0u;
@@ -796,6 +818,7 @@ static void mqttEvent(void *, esp_event_base_t, const int32_t event_id,
                     s_qso_record_expected) {
                 s_qso_record_size = 0u;
                 s_qso_record_expected = 0u;
+                s_mqtt_frag_topic = kFragNone;
                 return;
             }
             memcpy(s_qso_record + s_qso_record_size, event->data,
@@ -812,6 +835,7 @@ static void mqttEvent(void *, esp_event_base_t, const int32_t event_id,
                 }
                 s_qso_record_size = 0u;
                 s_qso_record_expected = 0u;
+                s_mqtt_frag_topic = kFragNone;
             }
         } else {
             uint32_t uid = 0u;
@@ -841,13 +865,15 @@ static void mqttEvent(void *, esp_event_base_t, const int32_t event_id,
 
 static void stopClient(void)
 {
+    esp_mqtt_client_handle_t client = nullptr;
     if (s_client_mutex != nullptr) xSemaphoreTake(s_client_mutex, portMAX_DELAY);
-    if (s_client != nullptr) {
-        (void)esp_mqtt_client_stop(s_client);
-        (void)esp_mqtt_client_destroy(s_client);
-        s_client = nullptr;
-    }
+    client = s_client;
+    s_client = nullptr;
     if (s_client_mutex != nullptr) xSemaphoreGive(s_client_mutex);
+    if (client != nullptr) {
+        (void)esp_mqtt_client_stop(client);
+        (void)esp_mqtt_client_destroy(client);
+    }
     portENTER_CRITICAL(&s_lock);
     s_status.connected = false;
     s_status.receiving = false;
@@ -999,7 +1025,7 @@ static bool txBegin(void)
     return true;
 }
 
-static void txEnd(void)
+static void txEndLocked(void)
 {
     if (!s_tx_active) return;
     if (s_tx_pcm_count > 0u) {
@@ -1014,9 +1040,21 @@ static void txEnd(void)
     portEXIT_CRITICAL(&s_lock);
 }
 
+static void txEnd(void)
+{
+    SemaphoreHandle_t mtx = ensureTxMutex();
+    if (mtx != nullptr) xSemaphoreTake(mtx, portMAX_DELAY);
+    txEndLocked();
+    if (mtx != nullptr) xSemaphoreGive(mtx);
+}
+
 static void fmoUplinkSink(const uint8_t source_id, const int16_t *samples,
                           const size_t sample_count, void *)
 {
+    SemaphoreHandle_t mtx = ensureTxMutex();
+    if (mtx != nullptr && xSemaphoreTake(mtx, pdMS_TO_TICKS(5)) != pdTRUE) {
+        return;
+    }
     if (source_id == AUDIO_SRC_MIC && NRL_BtHfp_IsConnected()) return;
     FmoConfig config = {};
     configSnapshot(&config, nullptr);
@@ -1025,17 +1063,23 @@ static void fmoUplinkSink(const uint8_t source_id, const int16_t *samples,
                        (ESPNOW_LINK_GetPttMode() == 2u &&
                         STATUS_IO_IsSqlActive()));
     if (!gate) {
-        txEnd();
+        txEndLocked();
+        if (mtx != nullptr) xSemaphoreGive(mtx);
         return;
     }
-    if (!s_tx_active && !txBegin()) return;
+    if (!s_tx_active && !txBegin()) {
+        if (mtx != nullptr) xSemaphoreGive(mtx);
+        return;
+    }
     for (size_t offset = 0u; offset < sample_count; ++offset) {
         s_tx_pcm[s_tx_pcm_count++] = samples[offset];
         if (s_tx_pcm_count == kOpusFrameSamples && !txEncodePacket()) {
-            txEnd();
+            txEndLocked();
+            if (mtx != nullptr) xSemaphoreGive(mtx);
             return;
         }
     }
+    if (mtx != nullptr) xSemaphoreGive(mtx);
 }
 
 static void controlTask(void *)
@@ -1118,6 +1162,11 @@ static int connectDiscovery(void)
     }
     const int fd = socket(result->ai_family, result->ai_socktype,
                           result->ai_protocol);
+    if (fd >= 0) {
+        struct timeval tv = {.tv_sec = 10, .tv_usec = 0};
+        (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    }
     if (fd < 0 || connect(fd, result->ai_addr, result->ai_addrlen) != 0) {
         if (fd >= 0) close(fd);
         freeaddrinfo(result);

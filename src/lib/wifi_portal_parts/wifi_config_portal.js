@@ -68,7 +68,7 @@ const translations = {
         channel: 'Channel (0-7)',
         callsign: 'Callsign',
         callsignHint: '4-6 letters/digits with at least one digit; optional -N SSID suffix. Lowercase is auto-uppercased. Invalid values are rejected, not truncated.',
-        callsignSsid: 'Callsign SSID',
+        callsignSsid: 'SSID',
         pttTimeout: 'PTT Timeout (seconds, 5-3600)',
         voicePayloadBytes: 'Voice Packet Size (bytes, 160-500)',
         tailSuppressMs: 'Tail Suppression (ms, 0-5000, 0=off)',
@@ -420,7 +420,7 @@ const translations = {
         channel: '信道 (0-7)',
         callsign: '呼号',
         callsignHint: '4-6 位字母/数字且至少含一位数字；可带 -N 数字 SSID 后缀；小写自动转大写。非法呼号会被拒绝而不是截断。',
-        callsignSsid: '呼号SSID',
+        callsignSsid: 'SSID',
         pttTimeout: 'PTT 超时 (秒, 5-3600)',
         voicePayloadBytes: '语音包大小 (字节, 160-500)',
         tailSuppressMs: '尾音消除 (毫秒, 0-5000, 0=关闭)',
@@ -1854,21 +1854,66 @@ Object.assign(translations.zh, {
     let lastStatusSnapshot = null;
     let activePollers = [];
     let pjaxInFlight = null;
+    let voxPollAbort = null;
+    let voxLastMeterPct = 0;
+    let voxLastTextAt = 0;
+    let voxLastActive = null;
 
     function stopPagePollers() {
-      activePollers.forEach((p) => { if (p.id) clearInterval(p.id); });
+      activePollers.forEach((p) => { p.stop(); });
       activePollers = [];
+      if (voxPollAbort) {
+        try { voxPollAbort.abort(); } catch (_) {}
+        voxPollAbort = null;
+      }
+      voxLastMeterPct = 0;
+      voxLastTextAt = 0;
+      voxLastActive = null;
       if (musicScanPollTimer !== null) {
         clearTimeout(musicScanPollTimer);
         musicScanPollTimer = null;
       }
     }
 
+    // Serialized async poller: schedules the next tick only after the previous
+    // request finishes so a brief Wi-Fi hiccup never queues overlapping requests.
     function addPoller(fn, intervalMs) {
-      const run = () => { if (!document.hidden) fn(); };
-      run();
-      const id = setInterval(run, intervalMs);
-      activePollers.push({ id, fn });
+      let timer = null;
+      let stopped = false;
+      let inFlight = false;
+      const schedule = () => {
+        if (stopped || timer !== null) return;
+        timer = setTimeout(tick, intervalMs);
+      };
+      const tick = () => {
+        timer = null;
+        if (stopped || inFlight) return;
+        if (document.hidden) return;
+        inFlight = true;
+        Promise.resolve().then(fn).catch(() => {}).finally(() => {
+          inFlight = false;
+          if (!stopped && !document.hidden) schedule();
+        });
+      };
+      const entry = {
+        kick: () => {
+          if (stopped || document.hidden) return;
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          tick();
+        },
+        stop: () => {
+          stopped = true;
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+        },
+      };
+      activePollers.push(entry);
+      tick();
     }
 
     function formatUptime(sec) {
@@ -2043,21 +2088,41 @@ Object.assign(translations.zh, {
     async function fetchVoxLevel() {
       const el = document.getElementById('vox-level');
       if (!el) return;
+      const ctrl = new AbortController();
+      voxPollAbort = ctrl;
+      const timeoutId = setTimeout(() => ctrl.abort(), 1200);
       try {
-        const r = await fetch('/vox_level', { cache: 'no-store' });
+        const r = await fetch('/vox_level', { cache: 'no-store', signal: ctrl.signal });
         if (!r.ok) return;
         const j = await r.json();
-        const aes = (typeof j.aes17_db === 'number') ? j.aes17_db : (j.level_db || -90);
-        const pk = (typeof j.peak_db === 'number') ? j.peak_db : aes;
-        el.textContent = 'AES17 ' + aes.toFixed(1) + ' | Peak(2s) ' + pk.toFixed(1) + ' dBFS';
+        const meter = (typeof j.meter_db === 'number')
+          ? j.meter_db
+          : ((typeof j.aes17_db === 'number') ? j.aes17_db : (j.level_db || -90));
+        const pk = (typeof j.peak_db === 'number') ? j.peak_db : meter;
         const pct = (db) => Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+        const meterPct = pct(meter);
         const fill = document.getElementById('vox-meter-fill');
         const peak = document.getElementById('vox-meter-peak');
         const badge = document.getElementById('vox-tx-badge');
-        if (fill) fill.style.width = pct(aes).toFixed(1) + '%';
+        if (fill) {
+          fill.style.transitionDuration = (meterPct >= voxLastMeterPct) ? '45ms' : '110ms';
+          fill.style.width = meterPct.toFixed(1) + '%';
+        }
+        voxLastMeterPct = meterPct;
         if (peak) peak.style.left = pct(pk).toFixed(1) + '%';
-        if (badge) badge.hidden = !j.active;
-      } catch (_) {}
+        const active = !!j.active;
+        if (badge) badge.hidden = !active;
+        const now = performance.now();
+        if (voxLastTextAt === 0 || active !== voxLastActive || (now - voxLastTextAt) >= 180) {
+          el.textContent = 'AES17 ' + meter.toFixed(1) + ' | Peak(2s) ' + pk.toFixed(1) + ' dBFS';
+          voxLastTextAt = now;
+          voxLastActive = active;
+        }
+      } catch (_) {
+      } finally {
+        clearTimeout(timeoutId);
+        if (voxPollAbort === ctrl) voxPollAbort = null;
+      }
     }
 
     function fmtNum(v, suffix, digits) {
@@ -2388,7 +2453,7 @@ Object.assign(translations.zh, {
         addPoller(() => musicLibraryPost('status', null, true), 3000);
       }
       if (document.getElementById('vox-level')) {
-        addPoller(fetchVoxLevel, 650);
+        addPoller(fetchVoxLevel, 100);
       }
       if (document.getElementById('aprs-stn-body') || document.getElementById('gps-live-panel')) {
         addPoller(fetchAprsAndGps, 1500);
@@ -2498,7 +2563,7 @@ Object.assign(translations.zh, {
 
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
-          activePollers.forEach((p) => p.fn());
+          activePollers.forEach((p) => p.kick());
         }
       });
 

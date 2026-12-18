@@ -482,6 +482,10 @@ static void txGeneratorReset(void)
  */
 static int32_t demodulate(int16_t sample, struct DemodState *dem)
 {
+	// Scale full-scale 16-bit PCM into the 13-bit range expected by the VP-Digi
+	// BPF and correlator so loud tones cannot wrap int16_t and invert polarity.
+	sample = static_cast<int16_t>(sample >> 3);
+
 	// input signal amplitude tracking
 	if (sample >= dem->peak)
 	{
@@ -512,14 +516,21 @@ static int32_t demodulate(int16_t sample, struct DemodState *dem)
 			dem->correlatorSamples[dem->correlatorSamplesIdx++] = sample;
 		}
 
-		dem->correlatorSamplesIdx %= N;
+		const uint8_t n_mask = static_cast<uint8_t>(N - 1u);
+		if ((N & n_mask) == 0u)
+			dem->correlatorSamplesIdx &= n_mask;
+		else
+			dem->correlatorSamplesIdx %= N;
 
 		int32_t outLoI = 0, outLoQ = 0, outHiI = 0, outHiQ = 0; // output values after correlating
 
 		for (uint8_t i = 0; i < N; i++)
 		{
-			int16_t t = dem->correlatorSamples[(dem->correlatorSamplesIdx + i) % N]; // read sample
-			outLoI += t * coeffLoI[i];												 // correlate sample
+			const uint8_t idx = ((N & n_mask) == 0u)
+			                        ? static_cast<uint8_t>((dem->correlatorSamplesIdx + i) & n_mask)
+			                        : static_cast<uint8_t>((dem->correlatorSamplesIdx + i) % N);
+			int16_t t = dem->correlatorSamples[idx]; // read sample
+			outLoI += t * coeffLoI[i];               // correlate sample
 			outLoQ += t * coeffLoQ[i];
 			outHiI += t * coeffHiI[i];
 			outHiQ += t * coeffHiQ[i];
@@ -530,7 +541,8 @@ static int32_t demodulate(int16_t sample, struct DemodState *dem)
 		outLoI >>= 14;
 		outLoQ >>= 14;
 
-		sample = (abs(outLoI) + abs(outLoQ)) - (abs(outHiI) + abs(outHiQ));
+		const int32_t disc = (abs(outLoI) + abs(outLoQ)) - (abs(outHiI) + abs(outHiQ));
+		sample = (disc > INT16_MAX) ? INT16_MAX : ((disc < INT16_MIN) ? INT16_MIN : static_cast<int16_t>(disc));
 	}
 
 	// DCD using "PLL"
@@ -551,7 +563,8 @@ static int32_t demodulate(int16_t sample, struct DemodState *dem)
 
 	if ((sample > 0) != dem->dcdLastSymbol) // tone changed
 	{
-		if ((uint32_t)abs(dem->dcdPll) < (uint32_t)(dem->pllStep)) // tone change occurred near zero
+		const uint32_t dcd_mag = (dem->dcdPll == INT32_MIN) ? 0x80000000u : static_cast<uint32_t>(abs(dem->dcdPll));
+		if (dcd_mag < (uint32_t)(dem->pllStep)) // tone change occurred near zero
 		{
 			dem->dcdCounter += dem->dcdInc;	   // increase DCD counter
 			if (dem->dcdCounter > dem->dcdMax) // maximum DCD counter value reached

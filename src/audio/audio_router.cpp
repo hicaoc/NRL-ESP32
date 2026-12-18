@@ -23,6 +23,7 @@ struct SinkSlot {
 static SinkSlot s_sinks[AUDIO_SINK_COUNT] = {};
 static volatile bool s_route_enabled[AUDIO_SRC_COUNT][AUDIO_SINK_COUNT] = {};
 static volatile uint16_t s_route_gain_q8[AUDIO_SRC_COUNT][AUDIO_SINK_COUNT] = {};
+static volatile bool s_route_gain_set[AUDIO_SRC_COUNT][AUDIO_SINK_COUNT] = {};
 static bool s_rate_warned = false;
 
 // Debug counters: samples actually delivered to each sink, per source. Read
@@ -120,10 +121,11 @@ static void deliver_converted(const uint8_t source_id,
     }
 
     if (src_rate == 8000u && sink.sample_rate_hz == 16000u) {
-        // Per-sink state: carry the last 8 kHz sample across PushFrame calls
-        // so the interpolated stream has no boundary discontinuities.
-        static int16_t s_upsample_last[AUDIO_SINK_COUNT] = {};
-        int16_t &last = s_upsample_last[sink_id < AUDIO_SINK_COUNT ? sink_id : 0];
+        // Per-(source, sink) state so concurrent 8 kHz sources feeding the same
+        // 16 kHz sink (e.g. mix mode or MIC+NRL -> signaling) never corrupt each other.
+        static int16_t s_upsample_last[AUDIO_SRC_COUNT][AUDIO_SINK_COUNT] = {};
+        int16_t &last = s_upsample_last[source_id < AUDIO_SRC_COUNT ? source_id : 0]
+                                       [sink_id < AUDIO_SINK_COUNT ? sink_id : 0];
         size_t offset = 0;
         while (offset < sample_count) {
             const size_t take = ((sample_count - offset) < kConvertChunkSamples / 2u)
@@ -174,8 +176,9 @@ extern "C" bool AudioRouter_SetRoute(const uint8_t source_id, const uint8_t sink
     if (source_id >= AUDIO_SRC_COUNT || sink_id >= AUDIO_SINK_COUNT) {
         return false;
     }
-    if (s_route_gain_q8[source_id][sink_id] == 0u) {
+    if (!s_route_gain_set[source_id][sink_id]) {
         s_route_gain_q8[source_id][sink_id] = AUDIO_ROUTER_GAIN_UNITY;
+        s_route_gain_set[source_id][sink_id] = true;
     }
     s_route_enabled[source_id][sink_id] = enabled;
     return true;
@@ -187,6 +190,7 @@ extern "C" bool AudioRouter_SetRouteGain(const uint8_t source_id, const uint8_t 
         return false;
     }
     s_route_gain_q8[source_id][sink_id] = gain_q8;
+    s_route_gain_set[source_id][sink_id] = true;
     return true;
 }
 

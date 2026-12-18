@@ -2205,6 +2205,7 @@ void buildMainUi()
     // All swipe gestures bubble up to the screen (gesture_bubble defaults to
     // 1 on every child), so one handler here covers page swipes anywhere and
     // edge swipe-ins from the bar/dock.
+    lv_obj_remove_event_cb(scr, screenGestureEvent);
     lv_obj_add_event_cb(scr, screenGestureEvent, LV_EVENT_GESTURE, nullptr);
     lv_obj_set_style_bg_color(scr, lv_color_hex(kColorBg), 0);
     s_overlay = nullptr;
@@ -2381,7 +2382,7 @@ extern "C" void MosaicoDisp_DumpStatus(void)
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
     // vTaskList shows which task is blocked where (state + stack watermark) --
     // the main task hangs somewhere in Display_Init and we need to see it.
-    char *list = static_cast<char *>(heap_caps_malloc(2048, MALLOC_CAP_INTERNAL));
+    char *list = static_cast<char *>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (list != nullptr) {
         vTaskList(list);
         ESP_LOGI(kTag, "tasks:\n%s", list);

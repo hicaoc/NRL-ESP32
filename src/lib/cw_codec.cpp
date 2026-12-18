@@ -89,11 +89,12 @@ void CwAudioDecoder::feed(const int16_t *samples, const size_t count,
 void CwAudioDecoder::processBlock(const int16_t *samples,
                                   CwDecoderCallback callback, void *context)
 {
-    double energy = 0.0;
+    int64_t energy_i64 = 0;
     for (size_t i = 0; i < 160u; ++i) {
-        const double sample = samples[i];
-        energy += sample * sample;
+        const int32_t sample = samples[i];
+        energy_i64 += sample * sample;
     }
+    const float energy = static_cast<float>(energy_i64);
 
     float peak = 0.0f;
     // Covers the common 400..1000 Hz sidetone range. A bank makes receive
@@ -107,12 +108,12 @@ void CwAudioDecoder::processBlock(const int16_t *samples,
         const float power = goertzelPower(samples, coefficient);
         if (power > peak) peak = power;
     }
-    const double mean_square = energy / 160.0;
+    const float mean_square = energy * (1.0f / 160.0f);
     // For an on-bin sine, Goertzel power is roughly N/2 times total energy.
     // Requiring both absolute level and spectral concentration rejects normal
     // room noise and most speech while retaining moderately weak CW.
-    const bool detected = mean_square > 180.0 * 180.0 &&
-                          static_cast<double>(peak) > energy * 18.0;
+    const bool detected = mean_square > (180.0f * 180.0f) &&
+                          peak > energy * 18.0f;
     updateState(detected, callback, context);
 }
 

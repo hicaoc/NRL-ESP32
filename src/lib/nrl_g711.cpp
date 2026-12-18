@@ -22,7 +22,9 @@ int16_t s_decode_table[256];
 // PSRAM access goes through the cache (~2 cycle hit, ~30 cycle miss). At
 // 8 kHz audio, the per-sample cost is well under 0.01 % CPU even with a
 // pessimistic miss rate.
-NRL_PSRAM_BSS uint8_t s_encode_table[65536];
+// A-law encoding discards the bottom 4 LSBs of every int16_t sample, so
+// indexing by (uint16_t(pcm) >> 4) is bit-exact at 4 KB (16x smaller & cache-friendly).
+NRL_PSRAM_BSS uint8_t s_encode_table[4096];
 
 static uint8_t linearToALawSlow(const int16_t pcm)
 {
@@ -83,10 +85,8 @@ extern "C" void NRL_G711_Init(void)
         s_decode_table[i] = aLawToLinearSlow(static_cast<uint8_t>(i));
     }
 
-    // ~65 K calls to the algorithmic encoder, ~10-15 ops each = ~1 M ops,
-    // ~4 ms at 240 MHz. Runs once at boot into link-time PSRAM BSS.
-    for (uint32_t i = 0; i < 65536u; ++i) {
-        const int16_t pcm = static_cast<int16_t>(i);
+    for (uint32_t i = 0; i < 4096u; ++i) {
+        const int16_t pcm = static_cast<int16_t>(i << 4);
         s_encode_table[i] = linearToALawSlow(pcm);
     }
 
@@ -98,7 +98,7 @@ extern "C" uint8_t NRL_G711_EncodeALaw(const int16_t pcm)
     if (!s_tables_ready) {
         NRL_G711_Init();
     }
-    return s_encode_table[static_cast<uint16_t>(pcm)];
+    return s_encode_table[static_cast<uint16_t>(pcm) >> 4];
 }
 
 extern "C" int16_t NRL_G711_DecodeALaw(const uint8_t alaw)

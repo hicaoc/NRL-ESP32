@@ -106,7 +106,8 @@ if(IDF_TARGET STREQUAL "esp32s31")
         # ~9 KiB on rolling IDF 6.3). Bluedroid is host/control-plane code
         # (SBC/Opus/AEC live in separate components), so size-optimize it on
         # Korvo instead of widening the OTA partition layout.
-        if(NRL_BOARD_ID STREQUAL "NRL_BOARD_S31_KORVO")
+        if(NRL_BOARD_ID STREQUAL "NRL_BOARD_S31_KORVO" OR
+           NRL_BOARD_ID STREQUAL "NRL_BOARD_ESP_MOSAICO")
             target_compile_options(${bt_lib} PRIVATE -Os)
         endif()
     endif()

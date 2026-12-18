@@ -8,7 +8,7 @@
 #include <string>
 
 struct WifiConfigPortalScanEntry {
-    std::string ssid;
+    char ssid[33];
     int32_t rssi;
 };
 

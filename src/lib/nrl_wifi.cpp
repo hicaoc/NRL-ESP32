@@ -1257,7 +1257,8 @@ namespace
         const int req_len = snprintf(req, sizeof(req),
                                      "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
                                      path, host);
-        if (req_len <= 0 || send(fd, req, static_cast<size_t>(req_len), 0) != req_len)
+        if (req_len <= 0 || static_cast<size_t>(req_len) >= sizeof(req) ||
+            send(fd, req, static_cast<size_t>(req_len), 0) != req_len)
         {
             close(fd);
             return false;

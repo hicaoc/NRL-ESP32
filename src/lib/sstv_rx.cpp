@@ -12,6 +12,7 @@
 // pixels at segment-relative centers using the TX timing table.
 
 #include "sstv_rx.h"
+#include "nrl_psram.h"
 
 #include <math.h>
 #include <string.h>
@@ -60,7 +61,7 @@ struct ModeTiming {
 constexpr ModeTiming kTimingRobot = {144u, 48u, 1408u, 96u, 704u, 4800u, 240u, 120u};
 constexpr ModeTiming kTimingMartin = {78u, 9u, 2343u, 9u, 0u, 7143u, 256u, 256u};
 
-int16_t s_sin[kSinEntries];
+NRL_PSRAM_BSS int16_t s_sin[kSinEntries];
 bool s_sin_ready = false;
 
 SstvRxVisCallback s_on_vis = nullptr;
@@ -127,16 +128,16 @@ uint16_t s_px = 0u;
 float s_px_acc = 0.0f;
 uint16_t s_px_count = 0u;
 
-// Scan line buffers.
-uint8_t s_ybuf[2][kWidth];  // Robot luminance of both group lines
-int8_t s_chroma[2][160];    // [0]=R-Y, [1]=B-Y
-uint8_t s_rgb[3][kWidth];   // Martin G, B, R
-uint16_t s_row[kWidth];     // composed output row
+// Scan line buffers (PSRAM: only touched from task context when SSTV RX runs).
+NRL_PSRAM_BSS uint8_t s_ybuf[2][kWidth];  // Robot luminance of both group lines
+NRL_PSRAM_BSS int8_t s_chroma[2][160];    // [0]=R-Y, [1]=B-Y
+NRL_PSRAM_BSS uint8_t s_rgb[3][kWidth];   // Martin G, B, R
+NRL_PSRAM_BSS uint16_t s_row[kWidth];     // composed output row
 
 // Robot odd/even slip recovery: Y pixels stage here until the separator
 // after the scan (1500 Hz even / 2300 Hz odd) confirms which group half the
 // line really is -- a missed sync would otherwise shift every later line.
-uint8_t s_ystage[kWidth];
+NRL_PSRAM_BSS uint8_t s_ystage[kWidth];
 bool s_half_valid[2] = {false, false};
 bool s_commit_pending = false; // Y scan done, separator not judged yet
 uint32_t s_sep_win = 0u;       // separator window start (Y scan end)
@@ -171,9 +172,9 @@ int8_t freqToChroma(float mean)
 
 uint16_t rgb565(int r, int g, int b)
 {
-    r = static_cast<int>(clampf(static_cast<float>(r), 0.0f, 255.0f));
-    g = static_cast<int>(clampf(static_cast<float>(g), 0.0f, 255.0f));
-    b = static_cast<int>(clampf(static_cast<float>(b), 0.0f, 255.0f));
+    if (r < 0) r = 0; else if (r > 255) r = 255;
+    if (g < 0) g = 0; else if (g > 255) g = 255;
+    if (b < 0) b = 0; else if (b > 255) b = 255;
     return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
 }
 
@@ -190,22 +191,21 @@ void emitRow(uint16_t y, const uint8_t *r, const uint8_t *g, const uint8_t *b)
 // Robot group complete: YUV 4:2:0 -> two RGB rows (shared 2x2 chroma).
 void emitRobotGroup(uint16_t group)
 {
-    uint8_t r_row[kWidth];
-    uint8_t g_row[kWidth];
-    uint8_t b_row[kWidth];
     for (uint16_t line = 0u; line < 2u; ++line) {
         for (uint16_t x = 0u; x < kWidth; ++x) {
             const float y = static_cast<float>(s_ybuf[line][x]);
-            const float ry = static_cast<float>(s_chroma[0][x / 2u]);
-            const float by = static_cast<float>(s_chroma[1][x / 2u]);
+            const float ry = static_cast<float>(s_chroma[0][x >> 1]);
+            const float by = static_cast<float>(s_chroma[1][x >> 1]);
             const float r = y + ry;
             const float b = y + by;
-            const float g = (y - 0.299f * r - 0.114f * b) / 0.587f;
-            r_row[x] = static_cast<uint8_t>(clampf(r + 0.5f, 0.0f, 255.0f));
-            g_row[x] = static_cast<uint8_t>(clampf(g + 0.5f, 0.0f, 255.0f));
-            b_row[x] = static_cast<uint8_t>(clampf(b + 0.5f, 0.0f, 255.0f));
+            const float g = (y - 0.299f * r - 0.114f * b) * (1.0f / 0.587f);
+            s_row[x] = rgb565(static_cast<int>(r + 0.5f),
+                              static_cast<int>(g + 0.5f),
+                              static_cast<int>(b + 0.5f));
         }
-        emitRow(static_cast<uint16_t>(group * 2u + line), r_row, g_row, b_row);
+        if (s_on_line != nullptr) {
+            s_on_line(static_cast<uint16_t>(group * 2u + line), s_row, s_user);
+        }
     }
 }
 
@@ -545,15 +545,17 @@ void processSample(const int16_t x)
     s_i_prev = s_i;
     s_q_prev = s_q;
 
-    // --- sliding Goertzel at 1200 Hz ---
-    constexpr float kGCoef = 2.0f * 0.8910065242f; // 2*cos(2*pi*1200/16000)
+    // --- damped sliding Goertzel at 1200 Hz (r=0.9995 prevents unbounded float drift) ---
+    constexpr float kGDampCoef = 1.781122042f;
+    constexpr float kGDampR2 = 0.999000250f;
+    constexpr float kGDampN = 0.960779828f;
     const float oldest = static_cast<float>(s_ring[s_ring_pos]);
     s_ring[s_ring_pos] = x;
-    s_ring_pos = static_cast<uint16_t>((s_ring_pos + 1u) % kGoertzelN);
-    const float g = static_cast<float>(x) - oldest + kGCoef * s_g1 - s_g2;
+    if (++s_ring_pos >= kGoertzelN) s_ring_pos = 0u;
+    const float g = static_cast<float>(x) - kGDampN * oldest + kGDampCoef * s_g1 - kGDampR2 * s_g2;
     s_g2 = s_g1;
     s_g1 = g;
-    const float power = s_g1 * s_g1 + s_g2 * s_g2 - kGCoef * s_g1 * s_g2;
+    const float power = s_g1 * s_g1 + s_g2 * s_g2 - kGDampCoef * s_g1 * s_g2;
     const float xf = static_cast<float>(x);
     s_eng += (xf * xf - s_eng) * (2.0f / kGoertzelN);
     s_ratio = power / (s_eng * (static_cast<float>(kGoertzelN) * kGoertzelN / 2.0f) + 1.0f);

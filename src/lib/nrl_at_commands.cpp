@@ -59,6 +59,40 @@ static const char *TAG = "NRL";
 
 namespace {
 
+template <typename T>
+class PsramScratch {
+public:
+    explicit PsramScratch(const size_t count = 1u)
+    {
+        ptr_ = static_cast<T *>(heap_caps_calloc(count, sizeof(T), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (ptr_ == nullptr) {
+            ptr_ = static_cast<T *>(heap_caps_calloc(count, sizeof(T), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        }
+    }
+    ~PsramScratch()
+    {
+        if (ptr_ != nullptr) {
+            heap_caps_free(ptr_);
+        }
+    }
+    PsramScratch(const PsramScratch &) = delete;
+    PsramScratch &operator=(const PsramScratch &) = delete;
+    T *get() const { return ptr_; }
+    explicit operator bool() const { return ptr_ != nullptr; }
+private:
+    T *ptr_ = nullptr;
+};
+
+StaticSemaphore_t s_top_mutex_buf;
+SemaphoreHandle_t s_top_mutex = nullptr;
+SemaphoreHandle_t ensureTopMutex()
+{
+    if (s_top_mutex == nullptr) {
+        s_top_mutex = xSemaphoreCreateMutexStatic(&s_top_mutex_buf);
+    }
+    return s_top_mutex;
+}
+
 // value is sized for AT+RADIOADD=<name>,<url> (48-byte name + 200-byte URL).
 struct AtCommand {
     char command[32];
@@ -651,7 +685,7 @@ static bool startAtReply(NrlAtCommandResult *result)
            appendReplyBytes(result->payload, sizeof(result->payload), &result->payload_size, kBanner, sizeof(kBanner) - 1u);
 }
 
-static bool applyCurrentAudioConfig(void)
+[[maybe_unused]] static bool applyCurrentAudioConfig(void)
 {
     const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig();
     if (config == nullptr) {
@@ -902,12 +936,16 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // new image. The board's local Wi-Fi portal provides the browser path.
     if (stringEqualsIgnoreCase(command.command, "OTAURL")) {
         if (is_query) {
-            NrlOtaStatus status = {};
-            OtaService_GetStatus(&status);
+            PsramScratch<NrlOtaStatus> status;
+            if (!status) {
+                appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "OTAURL");
+                return;
+            }
+            OtaService_GetStatus(status.get());
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
-                               "OTAURL", status.configured ? status.server_url : "OFF");
+                               "OTAURL", status.get()->configured ? status.get()->server_url : "OFF");
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
-                               "OTALATEST", status.latest_version[0] != '\0' ? status.latest_version : "-");
+                               "OTALATEST", status.get()->latest_version[0] != '\0' ? status.get()->latest_version : "-");
             return;
         }
         if (!allow_ota_write) {
@@ -933,10 +971,14 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
 
     if (stringEqualsIgnoreCase(command.command, "OTACHECK")) {
         if (is_query) {
-            NrlOtaStatus status = {};
-            OtaService_GetStatus(&status);
-            const char *state = status.updating ? "UPDATING" : status.checking ? "CHECKING" :
-                                status.last_error[0] != '\0' ? status.last_error : "IDLE";
+            PsramScratch<NrlOtaStatus> status;
+            if (!status) {
+                appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "OTACHECK");
+                return;
+            }
+            OtaService_GetStatus(status.get());
+            const char *state = status.get()->updating ? "UPDATING" : status.get()->checking ? "CHECKING" :
+                                status.get()->last_error[0] != '\0' ? status.get()->last_error : "IDLE";
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "OTACHECK", state);
             return;
         }
@@ -953,15 +995,19 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "OTALIST");
             return;
         }
-        NrlOtaStatus status = {};
-        OtaService_GetStatus(&status);
+        PsramScratch<NrlOtaStatus> status;
+        if (!status) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "OTALIST");
+            return;
+        }
+        OtaService_GetStatus(status.get());
         appendUnsignedLine(result->payload, sizeof(result->payload), &result->payload_size,
-                           "OTACNT", static_cast<unsigned>(status.release_count));
-        for (size_t i = 0; i < status.release_count; ++i) {
+                           "OTACNT", static_cast<unsigned>(status.get()->release_count));
+        for (size_t i = 0; i < status.get()->release_count; ++i) {
             char key[16] = {};
             snprintf(key, sizeof(key), "OTA%u", static_cast<unsigned>(i));
             if (!appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
-                                    key, status.releases[i].version)) {
+                                    key, status.get()->releases[i].version)) {
                 break;
             }
         }
@@ -970,10 +1016,14 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
 
     if (stringEqualsIgnoreCase(command.command, "OTA")) {
         if (is_query) {
-            NrlOtaStatus status = {};
-            OtaService_GetStatus(&status);
-            const char *state = status.updating ? "UPDATING" : status.checking ? "CHECKING" :
-                                status.latest_version[0] != '\0' ? status.latest_version : "NO_RELEASE";
+            PsramScratch<NrlOtaStatus> status;
+            if (!status) {
+                appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "OTA");
+                return;
+            }
+            OtaService_GetStatus(status.get());
+            const char *state = status.get()->updating ? "UPDATING" : status.get()->checking ? "CHECKING" :
+                                status.get()->latest_version[0] != '\0' ? status.get()->latest_version : "NO_RELEASE";
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "OTA", state);
             return;
         }
@@ -1491,6 +1541,10 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // byte-desynced PCM stream sits at 25-50%. Clean loopback + bad speaker
     // sound = the fault is downstream of the digital link (codec DAC/PA).
     if (stringEqualsIgnoreCase(command.command, "LOOPCHECK")) {
+        if (source != NRL_AT_SOURCE_SERIAL) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "LOOPCHECK");
+            return;
+        }
 #if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
         if (!ES8311_IsReady()) {
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "LOOPCHECK");
@@ -1526,6 +1580,10 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // clears after this while codec re-init and I2S reset did nothing, the
     // latched fault is in the FM8002E / its supply, not in firmware.
     if (stringEqualsIgnoreCase(command.command, "PACYCLE")) {
+        if (source != NRL_AT_SOURCE_SERIAL) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "PACYCLE");
+            return;
+        }
 #if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
         unsigned long off_ms = 500UL;
         if (!is_query) {
@@ -1546,6 +1604,10 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // Debug: raw ES8311 register write, hex "RR,VV" (e.g. AT+ES8311WRITE=16,24).
     // Volatile (not persisted); used to bisect codec bring-up issues live.
     if (stringEqualsIgnoreCase(command.command, "ES8311WRITE")) {
+        if (source != NRL_AT_SOURCE_SERIAL) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "ES8311WRITE");
+            return;
+        }
         unsigned reg = 0u;
         unsigned value = 0u;
         char extra[4] = {};
@@ -1688,7 +1750,6 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             return;
         }
         const ExternalRadioConfig *updated = EXTERNAL_RADIO_GetConfig();
-        applyCurrentAudioConfig();
         appendUnsignedLine(result->payload, sizeof(result->payload), &result->payload_size, "MIC_GAIN", updated->mic_volume);
         return;
     }
@@ -1728,7 +1789,6 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             return;
         }
         const ExternalRadioConfig *updated = EXTERNAL_RADIO_GetConfig();
-        applyCurrentAudioConfig();
         appendUnsignedLine(result->payload, sizeof(result->payload), &result->payload_size, "VOLUME", updated->line_out_volume);
         return;
     }
@@ -1786,6 +1846,10 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     }
 
     if (stringEqualsIgnoreCase(command.command, "SDFORMAT")) {
+        if (source != NRL_AT_SOURCE_SERIAL) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "SDFORMAT");
+            return;
+        }
         if (!stringEqualsIgnoreCase(command.value, "YES")) {
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "SDFORMAT",
                                "card will be ERASED; confirm with AT+SDFORMAT=YES");
@@ -2706,14 +2770,18 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // Station list. Replies must fit the 1024-byte remote-AT UDP budget, so
     // cap the station count and keep each line compact.
     if (stringEqualsIgnoreCase(command.command, "APRS_LIST")) {
-        AprsStationInfo stations[8];
-        const size_t count = APRS_SERVICE_GetStations(stations, 8);
+        PsramScratch<AprsStationInfo> stations(8u);
+        if (!stations) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "APRS_LIST");
+            return;
+        }
+        const size_t count = APRS_SERVICE_GetStations(stations.get(), 8);
         if (count == 0) {
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "APRS_LIST", "EMPTY");
             return;
         }
         for (size_t i = 0; i < count; ++i) {
-            const AprsStationInfo &s = stations[i];
+            const AprsStationInfo &s = stations.get()[i];
             char line[104];
             char spd[16] = "-";
             if (!isnan(s.speed_kmh)) {
@@ -2914,7 +2982,7 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             return;
         }
         char peer[24];
-        snprintf(peer, sizeof(peer), "%s", command.value);
+        snprintf(peer, sizeof(peer), "%.*s", static_cast<int>(sizeof(peer) - 1u), command.value);
         char *comma = strchr(peer, ',');
         uint32_t uid = 0u;
         if (comma != nullptr) {
@@ -3108,6 +3176,10 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // PSRAM and internal RAM so render-throughput problems can be split into
     // "PSRAM path is slow" vs "the drawing code is slow".
     if (stringEqualsIgnoreCase(command.command, "MEMBENCH")) {
+        if (source != NRL_AT_SOURCE_SERIAL) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "MEMBENCH");
+            return;
+        }
         constexpr size_t kBench = 256 * 1024;
         uint8_t *ps = static_cast<uint8_t *>(heap_caps_malloc(kBench, MALLOC_CAP_SPIRAM));
         uint8_t *in = static_cast<uint8_t *>(heap_caps_malloc(32 * 1024, MALLOC_CAP_INTERNAL));
@@ -3119,7 +3191,7 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             }
             int64_t us = esp_timer_get_time() - t0;
             snprintf(line, sizeof(line), "psram memset %lld MB/s",
-                     static_cast<long long>(4LL * kBench * 1000000LL / us / 1048576LL));
+                     us > 0 ? static_cast<long long>(4LL * kBench * 1000000LL / us / 1048576LL) : 0LL);
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "MEM", line);
 
             t0 = esp_timer_get_time();
@@ -3128,7 +3200,7 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             }
             us = esp_timer_get_time() - t0;
             snprintf(line, sizeof(line), "psram memcpy %lld MB/s",
-                     static_cast<long long>(4LL * (kBench / 2) * 1000000LL / us / 1048576LL));
+                     us > 0 ? static_cast<long long>(4LL * (kBench / 2) * 1000000LL / us / 1048576LL) : 0LL);
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "MEM", line);
             heap_caps_free(ps);
         }
@@ -3139,7 +3211,7 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             }
             const int64_t us = esp_timer_get_time() - t0;
             snprintf(line, sizeof(line), "iram memset %lld MB/s",
-                     static_cast<long long>(32LL * 32768LL * 1000000LL / us / 1048576LL));
+                     us > 0 ? static_cast<long long>(32LL * 32768LL * 1000000LL / us / 1048576LL) : 0LL);
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "MEM", line);
             heap_caps_free(in);
         }
@@ -3164,7 +3236,7 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
                 const int64_t us = esp_timer_get_time() - t0;
                 esp_partition_munmap(map_handle);
                 snprintf(line, sizeof(line), "flash read %lld MB/s",
-                         static_cast<long long>(4LL * kBench * 1000000LL / us / 1048576LL));
+                         us > 0 ? static_cast<long long>(4LL * kBench * 1000000LL / us / 1048576LL) : 0LL);
                 appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "MEM", line);
             }
         }
@@ -3223,6 +3295,11 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
     // by nrl_main_loop, so sleeping here would hide that task's own CPU usage.
     if (stringEqualsIgnoreCase(command.command, "TOP")) {
 #if defined(CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS) && CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        SemaphoreHandle_t top_mtx = ensureTopMutex();
+        if (top_mtx != nullptr && xSemaphoreTake(top_mtx, pdMS_TO_TICKS(200)) != pdTRUE) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "TOP");
+            return;
+        }
         constexpr UBaseType_t kMaxTasks = 40;
         struct Row {
             const TaskStatus_t *task;
@@ -3293,6 +3370,7 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
         memcpy(s_previous, s_current, current_n * sizeof(s_current[0]));
         s_previous_n = current_n;
         s_previous_us = now_us;
+        if (top_mtx != nullptr) xSemaphoreGive(top_mtx);
         return;
 #else
         appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "TOP");
@@ -3329,7 +3407,6 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             return;
         }
         const ExternalRadioConfig *updated = EXTERNAL_RADIO_GetConfig();
-        applyCurrentAudioConfig();
         appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "HP_DRIVE", updated->hp_drive_enabled ? "ON" : "OFF");
         return;
     }

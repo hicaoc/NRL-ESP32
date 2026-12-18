@@ -9,6 +9,8 @@
 #include <esp_err.h>
 #include <esp_log.h>
 #include <esp_rom_sys.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 namespace {
 
@@ -111,7 +113,7 @@ bool BI4UMD_Display_Init(esp_lcd_panel_io_handle_t *panel_io)
         (void)spi_bus_free(SPI3_HOST);
         return false;
     }
-    esp_rom_delay_us(120000);
+    vTaskDelay(pdMS_TO_TICKS(120));
     for (const InitCommand &step : kInitCommands) {
         const uint8_t *data = step.data_length > 0 ? step.data : nullptr;
         if (!txParameter(*panel_io, step.command, data, step.data_length)) {
@@ -122,7 +124,7 @@ bool BI4UMD_Display_Init(esp_lcd_panel_io_handle_t *panel_io)
             return false;
         }
         if (step.delay_ms > 0) {
-            esp_rom_delay_us(static_cast<uint32_t>(step.delay_ms) * 1000U);
+            vTaskDelay(pdMS_TO_TICKS(step.delay_ms));
         }
     }
     return true;

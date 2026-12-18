@@ -27,7 +27,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
 # CONFIG_PARTITION_TABLE_SINGLE_APP is not set
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
-CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+# CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL is not set
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 # --- Main task stack ---
 # IDF's default main-task stack (3584 B) is too small for our boot path:
 # initApp() opens the WiFi/HTTPD/audio/network stacks back-to-back. Match
@@ -36,9 +37,10 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=24576
 
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=128
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
 # CONFIG_SPIRAM_MEMTEST is not set
 # CONFIG_SR_NSN_WEBRTC is not set
 CONFIG_SR_NSN_NSNET2=y
@@ -225,7 +227,8 @@ CONFIG_BT_BLUEDROID_PINNED_TO_CORE_1=y
 # Net radio / HLS sources sit behind assorted CDNs (observed: Ali CDN roots
 # missing from the default "most common" subset -> TLS handshake fails).
 # The S31's 7 MB app slots have room for the full bundle.
-CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+# CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL is not set
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 # Radio-stream CDNs frequently serve incomplete chains (no intermediate
 # cert), which mbedtls cannot repair. media_decoder retries such streams
 # without verification (public audio; availability over authenticity).
@@ -272,7 +275,7 @@ CONFIG_ETH_USE_ESP32_EMAC=y
 CONFIG_ETH_DMA_BUFFER_SIZE=512
 CONFIG_ETH_DMA_RX_BUFFER_NUM=10
 CONFIG_ETH_DMA_TX_BUFFER_NUM=6
-CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LWIP_MAX_SOCKETS=20
 
 # --- lwIP TCP window: SMB lossless-audio streaming headroom ---
 # The IDF default is 5760 (4x MSS), so one 16KB SMB read reply needs 3+

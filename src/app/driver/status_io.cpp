@@ -495,7 +495,6 @@ static void adjustLineOutVolume(const int pct_delta)
         return; // already at the limit
     }
     EXTERNAL_RADIO_SetLineOutVolume(static_cast<uint8_t>(volume), false);
-    reapplyEs8311Volume();
     s_volume_dirty = true;
     s_volume_change_ms = nrl_millis_now();
     ESP_LOGI(TAG, "line_out_volume=%d (%d%%)", volume, pct);
@@ -1350,6 +1349,14 @@ extern "C" bool STATUS_IO_NrlServerLinked(void)
 
 extern "C" void STATUS_IO_Poll(void)
 {
+    static StaticSemaphore_t s_bh4_poll_mutex_buf;
+    static SemaphoreHandle_t s_bh4_poll_mutex = nullptr;
+    if (s_bh4_poll_mutex == nullptr) {
+        s_bh4_poll_mutex = xSemaphoreCreateMutexStatic(&s_bh4_poll_mutex_buf);
+    }
+    if (s_bh4_poll_mutex != nullptr && xSemaphoreTake(s_bh4_poll_mutex, 0) != pdTRUE) {
+        return;
+    }
     const unsigned long now = nrl_millis_now();
 #if defined(NRL_PIN_LOOP_TEST_BUTTON) && NRL_PIN_LOOP_TEST_BUTTON >= 0
     pollLoopTestButton(now);
@@ -1388,15 +1395,17 @@ extern "C" void STATUS_IO_Poll(void)
     // The radio PTT output must never be held by the boot LED self-check; only
     // the indicator LEDs are.
     writeRadioPtt(s_ptt_active);
-    if (ledSelftestActive(now)) {
-        return;
+    if (!ledSelftestActive(now)) {
+        // IO1 is the blue status LED, used for server-alive indication.
+        writeLed(NRL_PIN_STATUS_IO1, heartbeat_ok ? true : blinkPhase(now, kSlowBlinkMs));
+        // IO2 is the green status LED: lit whenever the network uplink gate is
+        // open (hardware SQL or VOX soft squelch), i.e. the mic is on the air.
+        writeLed(NRL_PIN_STATUS_IO2, STATUS_IO_IsSqlActive());
+        writeLed(NRL_PIN_STATUS_PTT_LED, s_ptt_active);
     }
-    // IO1 is the blue status LED, used for server-alive indication.
-    writeLed(NRL_PIN_STATUS_IO1, heartbeat_ok ? true : blinkPhase(now, kSlowBlinkMs));
-    // IO2 is the green status LED: lit whenever the network uplink gate is
-    // open (hardware SQL or VOX soft squelch), i.e. the mic is on the air.
-    writeLed(NRL_PIN_STATUS_IO2, STATUS_IO_IsSqlActive());
-    writeLed(NRL_PIN_STATUS_PTT_LED, s_ptt_active);
+    if (s_bh4_poll_mutex != nullptr) {
+        xSemaphoreGive(s_bh4_poll_mutex);
+    }
 }
 
 #endif // NRL_BOARD

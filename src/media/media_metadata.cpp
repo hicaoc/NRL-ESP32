@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -277,8 +278,11 @@ static bool parse_id3v2(FILE *f, MediaTrackInfo *info, const bool want_cover)
     if (version < 3u || (flags & 0x80u) != 0u) { // v2.2 or unsynchronised: skip
         return false;
     }
-    long pos = 10;
-    const long tag_end = 10 + static_cast<long>(tag_size);
+    if (tag_size > static_cast<uint32_t>(LONG_MAX - 10)) {
+        return false;
+    }
+    uint64_t pos = 10u;
+    const uint64_t tag_end = 10u + static_cast<uint64_t>(tag_size);
 
     if ((flags & 0x40u) != 0u) { // extended header
         uint8_t ext[4];
@@ -286,23 +290,28 @@ static bool parse_id3v2(FILE *f, MediaTrackInfo *info, const bool want_cover)
             return false;
         }
         const uint32_t ext_size = (version == 4u) ? syncsafe32(ext) : be32(ext);
-        pos += static_cast<long>((version == 4u) ? ext_size : ext_size + 4u);
-        if (fseek(f, pos, SEEK_SET) != 0) {
+        const uint64_t ext_skip = (version == 4u) ? static_cast<uint64_t>(ext_size)
+                                                  : static_cast<uint64_t>(ext_size) + 4u;
+        if (ext_skip > tag_end - pos) {
+            return false;
+        }
+        pos += ext_skip;
+        if (pos > static_cast<uint64_t>(LONG_MAX) || fseek(f, static_cast<long>(pos), SEEK_SET) != 0) {
             return false;
         }
     }
 
     bool any = false;
-    while (pos + 10 <= tag_end) {
+    while (pos + 10u <= tag_end && pos <= static_cast<uint64_t>(LONG_MAX)) {
         uint8_t fh[10];
-        if (fseek(f, pos, SEEK_SET) != 0 || !read_exact(f, fh, sizeof(fh))) {
+        if (fseek(f, static_cast<long>(pos), SEEK_SET) != 0 || !read_exact(f, fh, sizeof(fh))) {
             break;
         }
         if (fh[0] == 0u) { // padding reached
             break;
         }
         const uint32_t frame_size = (version == 4u) ? syncsafe32(fh + 4) : be32(fh + 4);
-        if (frame_size == 0u || pos + 10 + static_cast<long>(frame_size) > tag_end) {
+        if (frame_size == 0u || static_cast<uint64_t>(frame_size) > tag_end - (pos + 10u)) {
             break;
         }
 
@@ -351,14 +360,14 @@ static bool parse_id3v2(FILE *f, MediaTrackInfo *info, const bool want_cover)
                 }
                 if (off < frame_size) {
                     const size_t img_size = frame_size - off;
-                    uint8_t *img = static_cast<uint8_t *>(heap_caps_malloc(img_size, MALLOC_CAP_SPIRAM));
-                    if (img != nullptr) {
-                        memcpy(img, frame + off, img_size);
-                        info->cover_data = img;
-                        info->cover_size = img_size;
-                        info->cover_type = cover_type_from_mime(mime);
-                        any = true;
-                    }
+                    // Compact image payload in-place so peak PSRAM is 1x cover size, not 2x.
+                    const auto cover_type = cover_type_from_mime(mime);
+                    memmove(frame, frame + off, img_size);
+                    info->cover_data = frame;
+                    info->cover_size = img_size;
+                    info->cover_type = cover_type;
+                    frame = nullptr;
+                    any = true;
                 }
             }
             if (frame != nullptr) {
@@ -366,7 +375,7 @@ static bool parse_id3v2(FILE *f, MediaTrackInfo *info, const bool want_cover)
             }
         }
 
-        pos += 10 + static_cast<long>(frame_size);
+        pos += 10u + static_cast<uint64_t>(frame_size);
     }
     return any;
 }
@@ -440,7 +449,11 @@ static bool parse_flac(FILE *f, MediaTrackInfo *info, const bool want_cover)
         const uint8_t type = bh[0] & 0x7Fu;
         const uint32_t block_len = (static_cast<uint32_t>(bh[1]) << 16) |
                                    (static_cast<uint32_t>(bh[2]) << 8) | bh[3];
-        const long next = ftell(f) + static_cast<long>(block_len);
+        const long cur_pos = ftell(f);
+        if (cur_pos < 0 || static_cast<uint64_t>(cur_pos) + static_cast<uint64_t>(block_len) > static_cast<uint64_t>(LONG_MAX)) {
+            break;
+        }
+        const long next = cur_pos + static_cast<long>(block_len);
 
         if (type == 0u && block_len >= 18u) { // STREAMINFO -> duration
             uint8_t si[18];
@@ -462,10 +475,13 @@ static bool parse_flac(FILE *f, MediaTrackInfo *info, const bool want_cover)
             uint8_t lenbuf[4];
             if (read_exact(f, lenbuf, 4)) {
                 const uint32_t vendor_len = le32(lenbuf);
-                if (fseek(f, static_cast<long>(vendor_len), SEEK_CUR) == 0 &&
+                if (vendor_len <= static_cast<uint32_t>(LONG_MAX) &&
+                    fseek(f, static_cast<long>(vendor_len), SEEK_CUR) == 0 &&
+                    ftell(f) <= next &&
                     read_exact(f, lenbuf, 4)) {
                     uint32_t count = le32(lenbuf);
-                    while (count-- > 0u) {
+                    if (count > 256u) count = 256u;
+                    while (count-- > 0u && ftell(f) < next) {
                         if (!read_exact(f, lenbuf, 4)) {
                             break;
                         }
@@ -478,7 +494,10 @@ static bool parse_flac(FILE *f, MediaTrackInfo *info, const bool want_cover)
                             kv[kv_len] = '\0';
                             vorbis_comment_assign(info, kv, kv_len);
                             any = true;
-                        } else if (fseek(f, static_cast<long>(kv_len), SEEK_CUR) != 0) {
+                        } else if (kv_len == 0u) {
+                            continue;
+                        } else if (kv_len > static_cast<uint32_t>(LONG_MAX) ||
+                                   fseek(f, static_cast<long>(kv_len), SEEK_CUR) != 0) {
                             break;
                         }
                     }
@@ -492,13 +511,15 @@ static bool parse_flac(FILE *f, MediaTrackInfo *info, const bool want_cover)
                     const uint32_t mime_len = be32(buf);
                     const size_t copy = (mime_len < sizeof(mime) - 1u) ? mime_len : sizeof(mime) - 1u;
                     if (read_exact(f, mime, copy)) {
-                        if (mime_len > copy) {
-                            (void)fseek(f, static_cast<long>(mime_len - copy), SEEK_CUR);
-                        }
-                        if (read_exact(f, buf, 4)) { // description length
+                        const uint32_t mime_rem = mime_len - static_cast<uint32_t>(copy);
+                        if (mime_rem > static_cast<uint32_t>(LONG_MAX) ||
+                            (mime_rem > 0u && fseek(f, static_cast<long>(mime_rem), SEEK_CUR) != 0)) {
+                            // malformed mime length
+                        } else if (read_exact(f, buf, 4)) { // description length
                             const uint32_t desc_len = be32(buf);
                             // skip description + width/height/depth/colors
-                            if (fseek(f, static_cast<long>(desc_len) + 16, SEEK_CUR) == 0 &&
+                            if (desc_len <= static_cast<uint32_t>(LONG_MAX - 16) &&
+                                fseek(f, static_cast<long>(desc_len) + 16, SEEK_CUR) == 0 &&
                                 read_exact(f, buf, 4)) {
                                 const uint32_t img_len = be32(buf);
                                 if (img_len > 0u && img_len <= kMaxCoverBytes) {
