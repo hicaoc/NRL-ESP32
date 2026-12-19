@@ -752,11 +752,27 @@ Object.assign(translations.en, {
   wifiManualPlaceholder: 'Enter SSID manually',
   wifiConnectingToast: 'Saved. Connecting to Wi-Fi...',
   setupTitle: 'Wi-Fi Quick Setup',
-  setupStep1: '1. Choose a Wi-Fi Network',
-  setupStep2: '2. Enter Password & Connect',
+  setupTab1: 'Server',
+  setupTab2: 'Callsign',
+  setupTab3: 'Wi-Fi',
+  setupStep1: '1. NRL Server & Port',
+  setupStep1Hint: 'Default server is m.nrlptt.com (port 60050). Pick from list or enter a custom host.',
+  setupNextToCallsign: 'Next: Callsign & SSID →',
+  setupStep2: '2. Callsign & SSID',
+  setupStep2Hint: 'Enter your amateur radio callsign (4-6 chars with a digit) and SSID (1-99).',
+  setupCallsignPh: 'e.g. BG4XXX',
+  setupPrevBtn: '← Back',
+  setupNextToWifi: 'Next: Choose Wi-Fi →',
+  setupStep3: '3. Wi-Fi Network & Password',
   setupScanBtn: 'Rescan',
-  setupTapHint: 'Tap a nearby Wi-Fi network below, or enter the SSID directly.',
-  setupNoScan: 'No networks listed yet. Tap Rescan or enter SSID below.',
+  setupWifiPlaceholder: '-- Select a Wi-Fi network --',
+  setupWifiManualOpt: 'Enter SSID manually (hidden network)...',
+  setupWifiDropHint: 'Choose a nearby hotspot from the dropdown, or pick manual input.',
+  setupManualSsidLabel: 'Wi-Fi Name (SSID)',
+  setupInvalidHost: 'Please enter a valid NRL server host',
+  setupInvalidPort: 'Server port must be 1–65535',
+  setupInvalidCallsign: 'Callsign must be 4-6 letters/digits with at least one digit (e.g. BG4XXX)',
+  setupInvalidSsid: 'SSID must be between 1 and 99',
   setupPassPlaceholder: 'Leave blank for open Wi-Fi',
   setupConnectBtn: 'Save & Connect Wi-Fi',
   setupConnectingMsg: 'Connecting to {ssid}...',
@@ -764,10 +780,6 @@ Object.assign(translations.en, {
   setupSuccessMsg: 'Wi-Fi Connected!',
   setupTimeoutMsg: 'Still connecting...',
   setupTimeoutSub: 'Please verify the password or signal strength; the device will keep retrying in the background.',
-  setupNextTitle: '3. Next Step After Wi-Fi',
-  setupNextDesc: 'After Wi-Fi connects, please open NRL Config to select an NRL server and set your Callsign and SSID.',
-  setupCurNrl: 'Current:',
-  setupGoNrl: 'Configure NRL Server & Callsign →',
   setupEnterPortal: 'Open Management Console',
   setupSkipToConsole: 'Open full management console →',
   dashSetupTitle: 'Not connected to Wi-Fi',
@@ -856,23 +868,35 @@ Object.assign(translations.zh, {
   wifiSelectMode: '列表选择',
   wifiManualPlaceholder: '输入 Wi-Fi 名称 (SSID)',
   wifiConnectingToast: '已保存，正在尝试连接 Wi-Fi...',
-  setupTitle: 'Wi-Fi 快速配网',
-  setupStep1: '1. 选择要连接的 Wi-Fi',
-  setupStep2: '2. 输入密码并连接',
+  setupTitle: '快速配网向导',
+  setupTab1: '服务器',
+  setupTab2: '呼号',
+  setupTab3: 'Wi-Fi',
+  setupStep1: '1. 选择 NRL 服务器与端口',
+  setupStep1Hint: '默认使用 m.nrlptt.com（端口 60050），也可点击下拉选择或自定义地址。',
+  setupNextToCallsign: '下一步：配置呼号 →',
+  setupStep2: '2. 配置呼号与 SSID',
+  setupStep2Hint: '请输入 4~6 位业余无线电呼号（须含数字，如 BG4XXX）及 SSID（1~99）。',
+  setupCallsignPh: '如 BG4XXX',
+  setupPrevBtn: '← 上一步',
+  setupNextToWifi: '下一步：选择 Wi-Fi →',
+  setupStep3: '3. 选择 Wi-Fi 热点与密码',
   setupScanBtn: '刷新扫描',
-  setupTapHint: '点击下方列表中的 Wi-Fi，或直接在下方输入名称（支持隐藏热点）。',
-  setupNoScan: '暂无附近热点，请点击“刷新扫描”或直接手动输入名称。',
+  setupWifiPlaceholder: '-- 请选择附近 Wi-Fi 热点 --',
+  setupWifiManualOpt: '手动输入热点名称（隐藏热点）...',
+  setupWifiDropHint: '从下拉列表选择附近 Wi-Fi，或选最后一项手动输入。',
+  setupManualSsidLabel: 'Wi-Fi 名称 (SSID)',
+  setupInvalidHost: '请填写有效的 NRL 服务器地址',
+  setupInvalidPort: '端口范围须为 1~65535',
+  setupInvalidCallsign: '呼号须为 4~6 位字母数字且包含数字（如 BG4XXX）',
+  setupInvalidSsid: 'SSID 须为 1~99 之间的整数',
   setupPassPlaceholder: '开放热点可留空',
   setupConnectBtn: '保存并连接 Wi-Fi',
   setupConnectingMsg: '正在连接 {ssid}...',
-  setupConnectingSub: '正在自动优选最强信号并获取 IP（约 3~15 秒）...',
-  setupSuccessMsg: 'Wi-Fi 连接成功！',
-  setupTimeoutMsg: '仍在尝试连接中...',
+  setupConnectingSub: '正在保存配置并连接 Wi-Fi（约 3~15 秒）...',
+  setupSuccessMsg: '配置已保存，Wi-Fi 连接成功！',
+  setupTimeoutMsg: '配置已保存，仍在尝试连接 Wi-Fi...',
   setupTimeoutSub: '请检查密码是否正确或信号是否过弱；设备后台将继续重试。',
-  setupNextTitle: '3. 配网后请继续设置 NRL',
-  setupNextDesc: 'Wi-Fi 连上后，请前往「NRL 配置」选择 NRL 服务器，并设置您的呼号（Callsign）与 SSID，即可开始通联。',
-  setupCurNrl: '当前设置：',
-  setupGoNrl: '前往设置 NRL 服务器与呼号 →',
   setupEnterPortal: '进入设备管理首页',
   setupSkipToConsole: '跳过配网，进入完整管理后台 →',
   dashSetupTitle: '当前尚未连接 Wi-Fi',
@@ -1728,13 +1752,14 @@ Object.assign(translations.zh, {
       }
       closeNrlServerSuggest();
       updateNrlServerCurrent();
-      if (host.form) submitFormFromButton(host.form);
+      if (host.form && !host.form.dataset.setupForm) submitFormFromButton(host.form);
     }
 
     async function loadNrlServers() {
       const host = document.getElementById('nrl-server-host');
       const port = document.getElementById('nrl-server-port');
       if (!host || !port) return;
+      const isSetupForm = !!(host.form && host.form.dataset.setupForm);
       const currentHost = host.value;
       const currentPort = port.value;
       let lastAutoSaved = null;
@@ -1743,7 +1768,7 @@ Object.assign(translations.zh, {
         const value = String(host.value || '').trim();
         // Auto-save only when an entry is picked from the server list; a
         // manually typed custom host/IP is saved via the Save button.
-        if (value && findNrlServerOption(value) && value !== lastAutoSaved && host.form) {
+        if (!isSetupForm && value && findNrlServerOption(value) && value !== lastAutoSaved && host.form) {
           lastAutoSaved = value;
           submitFormFromButton(host.form);
         }
@@ -1821,6 +1846,9 @@ Object.assign(translations.zh, {
           setServerListStatus('serverListCached', cachedCount);
         }
       } catch (_) {}
+      // In offline AP setup wizard, keep the local cache + default m.nrlptt.com
+      // without stalling on an HTTPS refresh that has no internet route yet.
+      if (isSetupForm) return;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
       try {
@@ -2011,7 +2039,7 @@ Object.assign(translations.zh, {
             (s.wifi_rssi ? ' · ' + s.wifi_rssi + ' dBm' : '');
           if (setupConnectingTarget) {
             setupConnectingTarget = '';
-            const lanUrl = s.sta_ip ? ('http://' + s.sta_ip + '/nrl') : '/nrl';
+            const lanUrl = s.sta_ip ? ('http://' + s.sta_ip + '/') : '/';
             showSetupResult('ok', t('setupSuccessMsg'),
               (s.wifi_ssid || '') + ' · IP ' + (s.sta_ip || '--') +
               (s.wifi_rssi ? ' · ' + s.wifi_rssi + ' dBm' : '') +
@@ -2281,12 +2309,12 @@ Object.assign(translations.zh, {
 
     let setupConnectingTarget = '';
     let setupWatchTimer = null;
+    let setupCurrentStep = 1;
 
     function showSetupResult(kind, msg, sub, showEnter) {
       const box = document.getElementById('setup-result-box');
       const m = document.getElementById('setup-result-msg');
       const s = document.getElementById('setup-result-sub');
-      const tip = document.getElementById('setup-result-tip');
       const actions = document.getElementById('setup-result-actions');
       if (!box) return;
       box.hidden = false;
@@ -2294,7 +2322,6 @@ Object.assign(translations.zh, {
       if (kind) box.classList.add(kind);
       if (m) m.textContent = msg || '';
       if (s) s.textContent = sub || '';
-      if (tip) tip.hidden = !showEnter;
       if (actions) actions.hidden = !showEnter;
     }
 
@@ -2305,66 +2332,185 @@ Object.assign(translations.zh, {
       if (btn) btn.style.opacity = (input.type === 'text') ? '1' : '0.75';
     }
 
-    function selectSetupSsid(ssid) {
-      const ssidInput = document.getElementById('setup-ssid');
-      const passInput = document.getElementById('setup-password');
-      if (ssidInput) {
-        if (ssidInput.value !== ssid && passInput && passInput.value === passInput.defaultValue) {
-          passInput.value = '';
-        }
-        ssidInput.value = ssid;
-      }
-      document.querySelectorAll('#setup-wifi-list .setup-wifi-item').forEach((el) => {
-        el.classList.toggle('selected', el.getAttribute('data-ssid') === ssid);
-      });
-      if (passInput) passInput.focus();
+    function isValidSetupCallsign(raw) {
+      const s = String(raw || '').trim();
+      const m = /^([A-Za-z0-9]{4,6})(?:-([0-9]{1,2}))?$/.exec(s);
+      return !!m && /[0-9]/.test(m[1]);
     }
 
-    function bindSetupWifiClicks() {
-      document.querySelectorAll('#setup-wifi-list .setup-wifi-item').forEach((el) => {
-        el.addEventListener('click', () => selectSetupSsid(el.getAttribute('data-ssid') || ''));
+    function setupValidateStep(step, requireCallsign) {
+      if (step === 1) {
+        const hostEl = document.getElementById('nrl-server-host');
+        const portEl = document.getElementById('nrl-server-port');
+        const host = hostEl ? hostEl.value.trim() : '';
+        const port = portEl ? Number(portEl.value) : 0;
+        if (!host) {
+          showToast(t('setupInvalidHost'), 'err');
+          if (hostEl) hostEl.focus();
+          return false;
+        }
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          showToast(t('setupInvalidPort'), 'err');
+          if (portEl) portEl.focus();
+          return false;
+        }
+        return true;
+      }
+      if (step === 2) {
+        const csEl = document.getElementById('setup-callsign');
+        const ssidEl = document.getElementById('setup-callsign-ssid');
+        const cs = csEl ? csEl.value.trim() : '';
+        const ssidVal = ssidEl ? String(ssidEl.value).trim() : '';
+        if (csEl && cs) csEl.value = cs.toUpperCase();
+        if (cs) {
+          if (!isValidSetupCallsign(cs)) {
+            showToast(t('setupInvalidCallsign'), 'err');
+            if (csEl) csEl.focus();
+            return false;
+          }
+        } else if (requireCallsign) {
+          showToast(t('setupInvalidCallsign'), 'err');
+          if (csEl) csEl.focus();
+          return false;
+        }
+        if (ssidVal) {
+          const n = Number(ssidVal);
+          if (!Number.isInteger(n) || n < 1 || n > 99) {
+            showToast(t('setupInvalidSsid'), 'err');
+            if (ssidEl) ssidEl.focus();
+            return false;
+          }
+        }
+        return true;
+      }
+      return true;
+    }
+
+    function setupUpdateSummary() {
+      const chip = document.getElementById('setup-summary-chip');
+      if (!chip) return;
+      const host = ((document.getElementById('nrl-server-host') || {}).value || 'm.nrlptt.com').trim();
+      const port = ((document.getElementById('nrl-server-port') || {}).value || '60050').trim();
+      const cs = ((document.getElementById('setup-callsign') || {}).value || '').trim().toUpperCase();
+      const ssid = ((document.getElementById('setup-callsign-ssid') || {}).value || '').trim();
+      const ident = cs ? (cs + (ssid ? '-' + ssid : '')) : '--';
+      chip.textContent = ident + ' \u00b7 ' + host + ':' + port;
+    }
+
+    function setupGoStep(step, validateCurrent) {
+      const target = Math.max(1, Math.min(3, Number(step) || 1));
+      if (validateCurrent && target > setupCurrentStep) {
+        if (!setupValidateStep(setupCurrentStep, true)) return;
+      }
+      setupCurrentStep = target;
+      document.querySelectorAll('#setup-wifi-form [data-step-pane]').forEach((pane) => {
+        pane.hidden = (Number(pane.getAttribute('data-step-pane')) !== target);
       });
+      document.querySelectorAll('#setup-stepper .setup-step').forEach((btn) => {
+        const s = Number(btn.getAttribute('data-step'));
+        btn.classList.toggle('active', s === target);
+        btn.classList.toggle('done', s < target);
+      });
+      if (target === 3) {
+        setupUpdateSummary();
+      }
+    }
+
+    function onSetupWifiSelectChange() {
+      const sel = document.getElementById('setup-wifi-select');
+      const wrap = document.getElementById('setup-manual-ssid-wrap');
+      const ssidInput = document.getElementById('setup-ssid');
+      const passInput = document.getElementById('setup-password');
+      if (!sel || !ssidInput) return;
+      const val = sel.value;
+      if (val === '__manual__') {
+        if (wrap) wrap.hidden = false;
+        ssidInput.focus();
+      } else {
+        if (wrap) wrap.hidden = true;
+        if (val && ssidInput.value !== val && passInput && passInput.value === passInput.defaultValue) {
+          passInput.value = '';
+        }
+        ssidInput.value = val;
+        if (val && passInput) passInput.focus();
+      }
+    }
+
+    function syncSetupWifiInit() {
+      const sel = document.getElementById('setup-wifi-select');
+      const wrap = document.getElementById('setup-manual-ssid-wrap');
+      const ssidInput = document.getElementById('setup-ssid');
+      if (!sel || !ssidInput) return;
+      if (sel.value === '__manual__') {
+        if (wrap) wrap.hidden = false;
+      } else if (sel.value) {
+        ssidInput.value = sel.value;
+        if (wrap) wrap.hidden = true;
+      } else {
+        // Count real AP options (excluding placeholder "" and "__manual__").
+        let apCount = 0;
+        for (let i = 0; i < sel.options.length; i++) {
+          const v = sel.options[i].value;
+          if (v && v !== '__manual__') apCount++;
+        }
+        if (apCount === 0) {
+          sel.value = '__manual__';
+          if (wrap) wrap.hidden = false;
+        } else if (wrap) {
+          wrap.hidden = true;
+        }
+      }
     }
 
     async function setupScanWifi() {
       const btn = document.getElementById('setup-scan-btn');
       const status = document.getElementById('setup-scan-status');
-      const list = document.getElementById('setup-wifi-list');
+      const sel = document.getElementById('setup-wifi-select');
+      const ssidInput = document.getElementById('setup-ssid');
       if (btn) btn.disabled = true;
       if (status) status.textContent = t('scanning');
       try {
         const r = await fetch('/scan', { cache: 'no-store' });
         if (!r.ok) throw new Error('scan failed');
         const items = await r.json();
-        const curSsid = (document.getElementById('setup-ssid') || {}).value || '';
-        if (list) {
-          list.innerHTML = '';
-          if (!Array.isArray(items) || !items.length) {
-            const empty = document.createElement('div');
-            empty.className = 'hint setup-empty';
-            empty.textContent = t('noneFound');
-            list.appendChild(empty);
-          } else {
+        const curSsid = ssidInput ? ssidInput.value.trim() : '';
+        if (sel) {
+          sel.innerHTML = '';
+          const ph = document.createElement('option');
+          ph.value = '';
+          ph.setAttribute('data-i18n', 'setupWifiPlaceholder');
+          ph.textContent = t('setupWifiPlaceholder');
+          sel.appendChild(ph);
+          let matched = false;
+          if (Array.isArray(items)) {
             items.forEach((item) => {
               if (!item || !item.ssid) return;
-              const row = document.createElement('button');
-              row.type = 'button';
-              row.className = 'setup-wifi-item' + (item.ssid === curSsid ? ' selected' : '');
-              row.setAttribute('data-ssid', item.ssid);
-              const name = document.createElement('span');
-              name.className = 'setup-wifi-name';
-              name.textContent = item.ssid;
-              const badge = document.createElement('span');
+              const opt = document.createElement('option');
+              opt.value = item.ssid;
               const rssi = Number(item.rssi);
-              const cls = Number.isFinite(rssi) ? (rssi >= -65 ? 'strong' : (rssi >= -78 ? 'medium' : 'weak')) : '';
-              badge.className = 'rssi-badge ' + cls + ' mono';
-              badge.textContent = Number.isFinite(rssi) ? (rssi + ' dBm') : '';
-              row.appendChild(name);
-              row.appendChild(badge);
-              list.appendChild(row);
+              opt.textContent = Number.isFinite(rssi)
+                ? (item.ssid + ' (' + rssi + ' dBm)')
+                : item.ssid;
+              if (curSsid && item.ssid === curSsid) {
+                opt.selected = true;
+                matched = true;
+              }
+              sel.appendChild(opt);
             });
-            bindSetupWifiClicks();
           }
+          if (curSsid && !matched) {
+            const savedOpt = document.createElement('option');
+            savedOpt.value = curSsid;
+            savedOpt.textContent = curSsid;
+            savedOpt.selected = true;
+            sel.appendChild(savedOpt);
+          }
+          const manualOpt = document.createElement('option');
+          manualOpt.value = '__manual__';
+          manualOpt.setAttribute('data-i18n', 'setupWifiManualOpt');
+          manualOpt.textContent = t('setupWifiManualOpt');
+          sel.appendChild(manualOpt);
+          syncSetupWifiInit();
         }
         if (status) {
           status.textContent = (Array.isArray(items) && items.length)
@@ -2379,12 +2525,25 @@ Object.assign(translations.zh, {
     }
 
     function submitSetupForm(form) {
+      if (!setupValidateStep(1, false)) {
+        setupGoStep(1, false);
+        return;
+      }
+      if (!setupValidateStep(2, false)) {
+        setupGoStep(2, false);
+        return;
+      }
+      const sel = document.getElementById('setup-wifi-select');
       const ssidInput = document.getElementById('setup-ssid');
       const btn = document.getElementById('setup-submit-btn');
+      if (sel && sel.value && sel.value !== '__manual__' && ssidInput) {
+        ssidInput.value = sel.value;
+      }
       const ssid = ssidInput ? ssidInput.value.trim() : '';
       if (!ssid) {
         showToast(t('wifiManualPlaceholder'), 'err');
-        if (ssidInput) ssidInput.focus();
+        if (sel && sel.value !== '__manual__') sel.focus();
+        else if (ssidInput) ssidInput.focus();
         return;
       }
       if (btn) btn.disabled = true;
@@ -2420,7 +2579,9 @@ Object.assign(translations.zh, {
       updateActiveNav(activePath);
       applyLanguage(currentLang());
       if (isSetup) {
-        bindSetupWifiClicks();
+        loadNrlServers();
+        syncSetupWifiInit();
+        setupGoStep(1, false);
         const setupForm = document.getElementById('setup-wifi-form');
         if (setupForm) {
           setupForm.addEventListener('submit', (e) => {

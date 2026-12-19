@@ -1446,6 +1446,64 @@ tbody tr:hover {
   word-break: break-all;
 }
 
+.setup-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.setup-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 8px;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.setup-step-num {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.setup-step.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.setup-step.active .setup-step-num {
+  background: var(--accent);
+  color: #fff;
+}
+
+.setup-step.done {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.setup-step.done .setup-step-num {
+  background: var(--ok);
+  color: #fff;
+}
+
 .setup-card {
   padding: 13px 14px;
   margin-bottom: 10px;
@@ -1461,79 +1519,36 @@ tbody tr:hover {
 }
 
 .setup-hint {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   font-size: 12px;
 }
 
-.setup-wifi-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.setup-wifi-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.setup-row-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 8px;
-  padding: 8px 10px;
-  min-height: 38px;
-  background: var(--surface-2);
-  color: var(--ink);
-  border: 1px solid var(--border);
+}
+
+.setup-summary-chip {
+  padding: 7px 10px;
+  margin-bottom: 10px;
   border-radius: var(--radius-sm);
-  font-weight: 600;
-  font-size: 13.5px;
-  text-align: left;
-}
-
-.setup-wifi-item:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.setup-wifi-item.selected {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.setup-wifi-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.rssi-badge {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--ink);
+  word-break: break-all;
 }
 
-.rssi-badge.strong {
-  background: var(--ok-soft);
-  color: var(--ok);
-  border-color: transparent;
+.setup-wifi-select {
+  width: 100%;
+  font-size: 16px !important;
+  min-height: 42px;
 }
 
-.rssi-badge.medium {
-  background: var(--warn-soft);
-  color: var(--warn);
-  border-color: transparent;
-}
-
-.setup-empty {
-  padding: 10px 4px;
-  text-align: center;
-  font-size: 12.5px;
+.setup-scan-note {
+  margin: 5px 0 0;
+  font-size: 11.5px;
 }
 
 .setup-field {
@@ -1544,7 +1559,8 @@ tbody tr:hover {
   font-size: 12.5px;
 }
 
-.setup-field input {
+.setup-field input,
+.setup-field select {
   font-size: 16px !important;
   min-height: 40px;
 }
@@ -1571,7 +1587,26 @@ tbody tr:hover {
   width: 100%;
   min-height: 42px;
   font-size: 14.5px;
-  margin-top: 2px;
+  margin-top: 4px;
+}
+
+.setup-nav-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.setup-back-btn {
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.setup-next-btn {
+  flex: 1 1 auto;
+  min-height: 42px;
+  font-size: 14.5px;
 }
 
 .setup-result {

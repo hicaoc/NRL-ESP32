@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
   <title>Wi-Fi Setup · NRL-ESP32</title>
   <script>(function(){var t=localStorage.getItem('nrl_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)t='dark';if(t==='dark')document.documentElement.dataset.theme='dark';})();</script>
-  <link rel="stylesheet" href="/portal.css?v={{VERSION}}-v4">
+  <link rel="stylesheet" href="/portal.css?v={{VERSION}}-v5">
 </head>
 <body class="setup-body">
   <main class="setup-shell" id="setup-root">
@@ -33,23 +33,82 @@
       <span class="hint mono setup-status-detail" id="setup-status-detail">AP {{AP_IP}}</span>
     </div>
 
-    <section class="panel setup-card">
-      <div class="section-head setup-sec-head">
-        <h2 data-i18n="setupStep1">1. Choose a Wi-Fi Network</h2>
-        <button type="button" class="secondary btn-small" id="setup-scan-btn" onclick="setupScanWifi()" data-i18n="setupScanBtn">Rescan</button>
-      </div>
-      <p class="hint setup-hint" id="setup-scan-status" data-i18n="setupTapHint">Tap a nearby Wi-Fi network below, or enter the SSID directly.</p>
-      <div class="setup-wifi-list" id="setup-wifi-list">{{SETUP_WIFI_LIST}}</div>
-    </section>
+    <nav class="setup-stepper" id="setup-stepper" aria-label="Setup steps">
+      <button type="button" class="setup-step active" data-step="1" onclick="setupGoStep(1, false)">
+        <span class="setup-step-num">1</span>
+        <span data-i18n="setupTab1">Server</span>
+      </button>
+      <button type="button" class="setup-step" data-step="2" onclick="setupGoStep(2, false)">
+        <span class="setup-step-num">2</span>
+        <span data-i18n="setupTab2">Callsign</span>
+      </button>
+      <button type="button" class="setup-step" data-step="3" onclick="setupGoStep(3, false)">
+        <span class="setup-step-num">3</span>
+        <span data-i18n="setupTab3">Wi-Fi</span>
+      </button>
+    </nav>
 
-    <section class="panel setup-card">
-      <div class="section-head setup-sec-head">
-        <h2 data-i18n="setupStep2">2. Enter Password &amp; Connect</h2>
-      </div>
-      <form id="setup-wifi-form" method="post" action="/save_wifi" data-setup-form="1">
+    <form id="setup-wifi-form" method="post" action="/save_wifi" data-setup-form="1" novalidate>
+      <section class="panel setup-card" data-step-pane="1">
+        <div class="section-head setup-sec-head">
+          <h2 data-i18n="setupStep1">1. NRL Server &amp; Port</h2>
+        </div>
+        <p class="hint setup-hint" data-i18n="setupStep1Hint">Default server is m.nrlptt.com (port 60050). Pick from list or enter a custom host.</p>
         <div class="setup-field">
-          <label for="setup-ssid" data-i18n="wifiSsid">WiFi SSID</label>
-          <input id="setup-ssid" name="wifi_ssid" type="text" maxlength="32" value="{{WIFI_SSID}}" required autocomplete="off" autocapitalize="none" spellcheck="false" data-i18n-ph="wifiManualPlaceholder" placeholder="Enter SSID manually">
+          <label for="nrl-server-host" data-i18n="serverHost">Server Host / IP</label>
+          <div class="nrl-server-field">
+            <div class="nrl-server-input-wrap">
+              <input id="nrl-server-host" name="server_host" type="text" maxlength="63" value="{{SERVER_HOST}}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="m.nrlptt.com">
+              <button type="button" id="nrl-server-toggle" class="secondary nrl-server-toggle" aria-label="Show servers" tabindex="-1">&#9662;</button>
+            </div>
+            <datalist id="nrl-server-options">
+              <option value="m.nrlptt.com" data-port="60050" label="NRL Default · m.nrlptt.com:60050"></option>{{SETUP_SERVER_EXTRA_OPT}}
+            </datalist>
+            <div id="nrl-server-suggest" class="nrl-server-suggest" hidden role="listbox"></div>
+          </div>
+        </div>
+        <div class="setup-field">
+          <label for="nrl-server-port" data-i18n="serverPort">Server Port</label>
+          <input id="nrl-server-port" name="server_port" type="number" min="1" max="65535" value="{{SERVER_PORT}}" placeholder="60050">
+        </div>
+        <button type="button" class="setup-submit" onclick="setupGoStep(2, true)" data-i18n="setupNextToCallsign">Next: Callsign &amp; SSID &rarr;</button>
+      </section>
+
+      <section class="panel setup-card" data-step-pane="2" hidden>
+        <div class="section-head setup-sec-head">
+          <h2 data-i18n="setupStep2">2. Callsign &amp; SSID</h2>
+        </div>
+        <p class="hint setup-hint" data-i18n="setupStep2Hint">Enter your amateur radio callsign (4-6 characters with a digit) and SSID (1-99).</p>
+        <div class="setup-row-2">
+          <div class="setup-field">
+            <label for="setup-callsign" data-i18n="callsign">Callsign</label>
+            <input id="setup-callsign" name="callsign" type="text" maxlength="9" value="{{CALLSIGN}}" autocomplete="off" autocapitalize="characters" spellcheck="false" data-i18n-ph="setupCallsignPh" placeholder="e.g. BG4XXX">
+          </div>
+          <div class="setup-field">
+            <label for="setup-callsign-ssid" data-i18n="callsignSsid">SSID</label>
+            <input id="setup-callsign-ssid" name="callsign_ssid" type="number" min="1" max="99" value="{{CALLSIGN_SSID}}" placeholder="1-99">
+          </div>
+        </div>
+        <div class="setup-nav-row">
+          <button type="button" class="secondary setup-back-btn" onclick="setupGoStep(1, false)" data-i18n="setupPrevBtn">&larr; Back</button>
+          <button type="button" class="setup-next-btn" onclick="setupGoStep(3, true)" data-i18n="setupNextToWifi">Next: Choose Wi-Fi &rarr;</button>
+        </div>
+      </section>
+
+      <section class="panel setup-card" data-step-pane="3" hidden>
+        <div class="section-head setup-sec-head">
+          <h2 data-i18n="setupStep3">3. Wi-Fi Network &amp; Password</h2>
+          <button type="button" class="secondary btn-small" id="setup-scan-btn" onclick="setupScanWifi()" data-i18n="setupScanBtn">Rescan</button>
+        </div>
+        <div class="setup-summary-chip mono" id="setup-summary-chip">{{CALLSIGN}}-{{CALLSIGN_SSID}} &middot; {{SERVER_HOST}}:{{SERVER_PORT}}</div>
+        <div class="setup-field">
+          <label for="setup-wifi-select" data-i18n="wifiSsid">Wi-Fi Network</label>
+          <select id="setup-wifi-select" class="setup-wifi-select" onchange="onSetupWifiSelectChange()">{{SETUP_WIFI_OPTIONS}}</select>
+          <p class="hint setup-scan-note" id="setup-scan-status" data-i18n="setupWifiDropHint">Choose a nearby hotspot from the dropdown, or pick manual input.</p>
+        </div>
+        <div class="setup-field" id="setup-manual-ssid-wrap" hidden>
+          <label for="setup-ssid" data-i18n="setupManualSsidLabel">Wi-Fi Name (SSID)</label>
+          <input id="setup-ssid" name="wifi_ssid" type="text" maxlength="32" value="{{WIFI_SSID}}" autocomplete="off" autocapitalize="none" spellcheck="false" data-i18n-ph="wifiManualPlaceholder" placeholder="Enter SSID manually">
         </div>
         <div class="setup-field">
           <label for="setup-password" data-i18n="wifiPassword">WiFi Password</label>
@@ -58,29 +117,19 @@
             <button type="button" class="secondary btn-small pwd-toggle" onclick="toggleSetupPassword(this)" aria-label="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
         </div>
-        <button class="setup-submit" id="setup-submit-btn" type="submit" data-i18n="setupConnectBtn">Save &amp; Connect Wi-Fi</button>
-      </form>
-      <div class="setup-result" id="setup-result-box" hidden>
-        <div class="setup-result-msg" id="setup-result-msg"></div>
-        <div class="setup-result-sub mono" id="setup-result-sub"></div>
-        <div class="setup-result-tip" id="setup-result-tip" hidden data-i18n="setupNextDesc">Next: open NRL Config to choose an NRL server and set your callsign &amp; SSID.</div>
-        <div class="setup-result-actions" id="setup-result-actions" hidden>
-          <a class="button btn-small" id="setup-go-nrl" href="/nrl" data-i18n="setupGoNrl">Configure NRL Server &amp; Callsign</a>
-          <a class="button secondary btn-small" id="setup-enter-portal" href="/" data-i18n="setupEnterPortal">Open Management Console</a>
+        <div class="setup-nav-row">
+          <button type="button" class="secondary setup-back-btn" onclick="setupGoStep(2, false)" data-i18n="setupPrevBtn">&larr; Back</button>
+          <button class="setup-next-btn" id="setup-submit-btn" type="submit" data-i18n="setupConnectBtn">Save &amp; Connect Wi-Fi</button>
         </div>
-      </div>
-    </section>
-
-    <section class="setup-next-tip">
-      <div class="setup-next-head">
-        <strong data-i18n="setupNextTitle">3. Next Step After Wi-Fi</strong>
-      </div>
-      <p data-i18n="setupNextDesc">After Wi-Fi connects, please go to NRL Config to select an NRL server and set your Callsign and SSID.</p>
-      <div class="setup-next-cur mono">
-        <span data-i18n="setupCurNrl">Current:</span> {{CALLSIGN}}-{{CALLSIGN_SSID}} &middot; {{SERVER_HOST}}:{{SERVER_PORT}}
-      </div>
-      <a class="setup-next-link" href="/nrl" data-i18n="setupGoNrl">Configure NRL Server &amp; Callsign &rarr;</a>
-    </section>
+        <div class="setup-result" id="setup-result-box" hidden>
+          <div class="setup-result-msg" id="setup-result-msg"></div>
+          <div class="setup-result-sub mono" id="setup-result-sub"></div>
+          <div class="setup-result-actions" id="setup-result-actions" hidden>
+            <a class="button btn-small" id="setup-enter-portal" href="/" data-i18n="setupEnterPortal">Open Management Console</a>
+          </div>
+        </div>
+      </section>
+    </form>
 
     <footer class="setup-footer">
       <a href="/" data-i18n="setupSkipToConsole">Open full management console &rarr;</a>
@@ -88,6 +137,6 @@
   </main>
 
   <div id="toast-host" class="toast-host" aria-live="polite"></div>
-  <script src="/portal.js?v={{VERSION}}-v4"></script>
+  <script src="/portal.js?v={{VERSION}}-v5"></script>
 </body>
 </html>

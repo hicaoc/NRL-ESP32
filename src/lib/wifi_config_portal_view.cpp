@@ -22,6 +22,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include <string>
 
@@ -1305,29 +1306,63 @@ std::string WifiConfigPortalView_BuildSetupPage(const ExternalRadioConfig *confi
                                                 const size_t scan_count)
 {
     std::string html = std::string(kWifiSetupPortalHtmlTemplate);
-    std::string list_html;
-    if (scan_count == 0u) {
-        list_html = "<div class=\"hint setup-empty\" data-i18n=\"setupNoScan\">No networks listed yet. Tap Rescan or enter SSID below.</div>";
-    } else {
-        for (size_t i = 0; i < scan_count; ++i) {
-            const std::string escaped = htmlEscape(scan_entries[i].ssid);
-            const bool selected = (config != nullptr && strcmp(scan_entries[i].ssid, config->wifi_ssid) == 0);
-            const char *rssi_cls = (scan_entries[i].rssi >= -65) ? "strong"
-                                   : (scan_entries[i].rssi >= -78 ? "medium" : "weak");
-            list_html += "<button type=\"button\" class=\"setup-wifi-item";
-            if (selected) list_html += " selected";
-            list_html += "\" data-ssid=\"" + escaped + "\"><span class=\"setup-wifi-name\">" + escaped +
-                         "</span><span class=\"rssi-badge " + rssi_cls + " mono\">" +
-                         fromI32(scan_entries[i].rssi) + " dBm</span></button>";
+
+    // Build compact <select> dropdown options for nearby Wi-Fi networks so the
+    // setup card fits comfortably on narrow mobile screens without scrolling.
+    const char *cur_wifi = (config != nullptr) ? config->wifi_ssid : "";
+    const bool has_cur_wifi = (cur_wifi[0] != '\0');
+    bool cur_wifi_in_scan = false;
+    std::string options_html = "<option value=\"\" data-i18n=\"setupWifiPlaceholder\">-- Select a Wi-Fi network --</option>";
+    for (size_t i = 0; i < scan_count; ++i) {
+        if (scan_entries[i].ssid[0] == '\0') {
+            continue;
         }
+        const std::string escaped = htmlEscape(scan_entries[i].ssid);
+        const bool selected = (has_cur_wifi && strcmp(scan_entries[i].ssid, cur_wifi) == 0);
+        if (selected) {
+            cur_wifi_in_scan = true;
+        }
+        options_html += "<option value=\"" + escaped + "\"";
+        if (selected) {
+            options_html += " selected";
+        }
+        options_html += ">" + escaped + " (" + fromI32(scan_entries[i].rssi) + " dBm)</option>";
     }
-    replaceToken(html, "{{SETUP_WIFI_LIST}}", list_html);
-    replaceToken(html, "{{WIFI_SSID}}", htmlEscape(config != nullptr ? config->wifi_ssid : ""));
+    if (has_cur_wifi && !cur_wifi_in_scan) {
+        const std::string escaped = htmlEscape(cur_wifi);
+        options_html += "<option value=\"" + escaped + "\" selected>" + escaped + "</option>";
+    }
+    options_html += "<option value=\"__manual__\" data-i18n=\"setupWifiManualOpt\">Enter SSID manually (hidden network)...</option>";
+
+    // Default NRL server to m.nrlptt.com:60050 when unconfigured or still on
+    // the legacy factory IP so first-time setup works out of the box.
+    const char *raw_host = (config != nullptr) ? config->server_host : "";
+    const bool use_default_host = (raw_host[0] == '\0' || strcmp(raw_host, "101.133.166.204") == 0);
+    const char *server_host = use_default_host ? "m.nrlptt.com" : raw_host;
+    const uint16_t server_port = (config != nullptr && config->server_port != 0u) ? config->server_port : 60050u;
+    std::string extra_server_opt;
+    if (strcasecmp(server_host, "m.nrlptt.com") != 0) {
+        const std::string esc_host = htmlEscape(server_host);
+        const std::string port_str = fromU32(server_port);
+        extra_server_opt = "<option value=\"" + esc_host + "\" data-port=\"" + port_str +
+                           "\" label=\"" + esc_host + ":" + port_str + "\"></option>";
+    }
+
+    // Leave callsign empty when still factory "NOCALL" so user can type theirs
+    // directly, and default SSID to 1 when 0.
+    const char *raw_cs = (config != nullptr) ? config->callsign : "";
+    const char *callsign = (raw_cs[0] != '\0' && strcasecmp(raw_cs, "NOCALL") != 0) ? raw_cs : "";
+    const uint8_t callsign_ssid = (config != nullptr && config->callsign_ssid >= 1u && config->callsign_ssid <= 99u)
+                                      ? config->callsign_ssid : 1u;
+
+    replaceToken(html, "{{SETUP_WIFI_OPTIONS}}", options_html);
+    replaceToken(html, "{{SETUP_SERVER_EXTRA_OPT}}", extra_server_opt);
+    replaceToken(html, "{{WIFI_SSID}}", htmlEscape(cur_wifi));
     replaceToken(html, "{{WIFI_PASSWORD}}", htmlEscape(config != nullptr ? config->wifi_password : ""));
-    replaceToken(html, "{{CALLSIGN}}", htmlEscape(config != nullptr ? config->callsign : ""));
-    replaceToken(html, "{{CALLSIGN_SSID}}", fromU32(config != nullptr ? config->callsign_ssid : 0u));
-    replaceToken(html, "{{SERVER_HOST}}", htmlEscape(config != nullptr ? config->server_host : ""));
-    replaceToken(html, "{{SERVER_PORT}}", fromU32(config != nullptr ? config->server_port : 0u));
+    replaceToken(html, "{{CALLSIGN}}", htmlEscape(callsign));
+    replaceToken(html, "{{CALLSIGN_SSID}}", fromU32(callsign_ssid));
+    replaceToken(html, "{{SERVER_HOST}}", htmlEscape(server_host));
+    replaceToken(html, "{{SERVER_PORT}}", fromU32(server_port));
     replaceToken(html, "{{AP_IP}}", ipToString(nrlWifiApIp()));
     replaceToken(html, "{{VERSION}}", NRL_FIRMWARE_VERSION);
     return html;

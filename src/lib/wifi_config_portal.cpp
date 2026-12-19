@@ -2815,6 +2815,7 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
                  static_cast<unsigned>(s_server.arg(s_server.argName(i).c_str()).size()));
     }
     bool ok = true;
+    char save_error_buf[128] = {};
     const char *save_error = nullptr;
 
     ExternalRadioConfig before_snapshot = {};
@@ -2824,8 +2825,66 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
         have_snapshot = true;
     }
 
+    // Pre-validate optional NRL setup fields & wifi_ssid before mutating RAM
+    // config so a validation failure leaves device state completely untouched.
+    unsigned long parsed_server_port = 0UL;
+    bool has_valid_server_port = false;
+    unsigned long parsed_callsign_ssid = 0UL;
+    bool has_valid_callsign_ssid = false;
+    if (ok && s_server.hasArg("server_port") && !s_server.arg("server_port").empty()) {
+        if (!parseUIntArg(s_server.arg("server_port"), &parsed_server_port) ||
+            parsed_server_port == 0UL || parsed_server_port > 65535UL) {
+            ok = false;
+            save_error = "端口须为 1-65535 / Server port must be 1-65535";
+        } else {
+            has_valid_server_port = true;
+        }
+    }
+    if (ok && s_server.hasArg("callsign") && !s_server.arg("callsign").empty()) {
+        if (!EXTERNAL_RADIO_ValidateCallsign(s_server.arg("callsign").c_str(),
+                                             save_error_buf, sizeof(save_error_buf))) {
+            ok = false;
+            save_error = save_error_buf;
+        }
+    }
+    if (ok && s_server.hasArg("callsign_ssid") && !s_server.arg("callsign_ssid").empty()) {
+        if (!parseUIntArg(s_server.arg("callsign_ssid"), &parsed_callsign_ssid) ||
+            parsed_callsign_ssid < 1UL || parsed_callsign_ssid > 99UL) {
+            ok = false;
+            save_error = "SSID 须为 1-99 / SSID must be 1-99";
+        } else {
+            has_valid_callsign_ssid = true;
+        }
+    }
+    if (ok && !s_server.hasArg("wifi_profile_index") && s_server.hasArg("wifi_ssid") &&
+        s_server.arg("wifi_ssid").empty()) {
+        ok = false;
+        save_error = "请选择 WiFi 名称 / Select a WiFi SSID";
+    }
+
+    if (ok && s_server.hasArg("server_host") && !s_server.arg("server_host").empty()) {
+        ok = EXTERNAL_RADIO_SetServerHost(s_server.arg("server_host").c_str(), false);
+        if (!ok) {
+            save_error = "服务器地址无效 / Invalid server host";
+        }
+    }
+    if (ok && has_valid_server_port) {
+        ok = EXTERNAL_RADIO_SetServerPort(static_cast<uint16_t>(parsed_server_port), false);
+    }
+    if (ok && s_server.hasArg("callsign") && !s_server.arg("callsign").empty()) {
+        ok = EXTERNAL_RADIO_SetCallsign(s_server.arg("callsign").c_str(), false);
+        if (!ok) {
+            save_error = "呼号保存失败 / Callsign save failed";
+        }
+    }
+    if (ok && has_valid_callsign_ssid) {
+        ok = EXTERNAL_RADIO_SetCallsignSsid(static_cast<uint8_t>(parsed_callsign_ssid), false);
+    }
+
     bool wifi_profiles_changed = false;
-    if (s_server.hasArg("wifi_profile_index")) {
+    if (!ok) {
+        // Validation error above; skip Wi-Fi mutations.
+    } else if (s_server.hasArg("wifi_profile_index")) {
         const std::string index_text = s_server.arg("wifi_profile_index");
         char *end = nullptr;
         const unsigned long index = strtoul(index_text.c_str(), &end, 10);
@@ -2888,6 +2947,7 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
     }
 
     bool restart_wifi = false;
+    bool restart_udp = false;
     const ExternalRadioConfig *after = EXTERNAL_RADIO_GetConfig();
     if (ok && after != nullptr && have_snapshot) {
         logChangedFields(&before_snapshot, after);
@@ -2900,6 +2960,10 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
                        before_snapshot.wifi_netmask != after->wifi_netmask ||
                        before_snapshot.wifi_gateway != after->wifi_gateway ||
                        before_snapshot.wifi_dns != after->wifi_dns;
+        restart_udp = strcmp(before_snapshot.server_host, after->server_host) != 0 ||
+                      before_snapshot.server_port != after->server_port ||
+                      strcmp(before_snapshot.callsign, after->callsign) != 0 ||
+                      before_snapshot.callsign_ssid != after->callsign_ssid;
         if (restart_wifi) {
             ESP_LOGI(TAG,"[CFG] WiFi credentials changed, scheduling reconnect to \"%s\"\n", after->wifi_ssid);
         }
@@ -2913,6 +2977,8 @@ static esp_err_t handleSaveWifi(httpd_req_t *req)
     if (restart_wifi) {
         s_wifi_apply_at_ms = nowMsCfg() + 300UL;
         s_wifi_apply_pending = true;
+    } else if (restart_udp) {
+        NRLAudioBridge_ApplyConfig(false, true);
     }
     return ESP_OK;
 }

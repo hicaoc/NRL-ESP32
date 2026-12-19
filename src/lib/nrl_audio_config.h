@@ -15,7 +15,7 @@
 #ifdef NRL_AUDIO_SERVER_IP
 #define NRL_AUDIO_SERVER_HOST NRL_AUDIO_SERVER_IP
 #else
-#define NRL_AUDIO_SERVER_HOST "101.133.166.204"
+#define NRL_AUDIO_SERVER_HOST "m.nrlptt.com"
 #endif
 #endif
 
