@@ -508,8 +508,18 @@ void loadConfig()
     }
 }
 
-void lockCfg() { xSemaphoreTake(s_cfg_mutex, portMAX_DELAY); }
-void unlockCfg() { xSemaphoreGive(s_cfg_mutex); }
+void lockCfg()
+{
+    if (s_cfg_mutex != nullptr) {
+        xSemaphoreTakeRecursive(s_cfg_mutex, portMAX_DELAY);
+    }
+}
+void unlockCfg()
+{
+    if (s_cfg_mutex != nullptr) {
+        xSemaphoreGiveRecursive(s_cfg_mutex);
+    }
+}
 void lockStations() { xSemaphoreTake(s_station_mutex, portMAX_DELAY); }
 void unlockStations() { xSemaphoreGive(s_station_mutex); }
 
@@ -795,7 +805,8 @@ void applyGpsPowerState()
     portEXIT_CRITICAL(&s_gps_mux);
 }
 
-bool ownPosition(double *lat, double *lon, double *alt_m)
+// Caller must hold s_cfg_mutex.
+bool ownPositionLocked(double *lat, double *lon, double *alt_m)
 {
     portENTER_CRITICAL(&s_gps_mux);
     const bool fresh = s_gps_fix && (nowMs() - s_gps_last_fix_ms) < kGpsFixFreshMs;
@@ -811,16 +822,20 @@ bool ownPosition(double *lat, double *lon, double *alt_m)
         }
         return true;
     }
-    lockCfg();
-    const int32_t def_lat = s_cfg.default_lat_e6;
-    const int32_t def_lon = s_cfg.default_lon_e6;
-    unlockCfg();
-    *lat = (double)def_lat / 1e6;
-    *lon = (double)def_lon / 1e6;
+    *lat = (double)s_cfg.default_lat_e6 / 1e6;
+    *lon = (double)s_cfg.default_lon_e6 / 1e6;
     if (alt_m != nullptr) {
         *alt_m = 0.0;
     }
     return false;
+}
+
+bool ownPosition(double *lat, double *lon, double *alt_m)
+{
+    lockCfg();
+    const bool fresh = ownPositionLocked(lat, lon, alt_m);
+    unlockCfg();
+    return fresh;
 }
 
 bool gpsFixFresh()
@@ -957,6 +972,10 @@ void updateStation(const struct pbuf_t *pb, bool via_rf)
     memcpy(name, pb->srcname, name_len);
 
     const uint32_t now = nowMs();
+    // Snapshot own position before locking stations so s_station_mutex and
+    // s_cfg_mutex are never nested.
+    double own_lat = 0.0, own_lon = 0.0;
+    ownPosition(&own_lat, &own_lon, nullptr);
 
     lockStations();
     StationRec *slot = nullptr;
@@ -1017,8 +1036,6 @@ void updateStation(const struct pbuf_t *pb, bool via_rf)
                      pb->comment, pb->comment_len);
     }
 
-    double own_lat = 0.0, own_lon = 0.0;
-    ownPosition(&own_lat, &own_lon, nullptr);
     if (own_lat != 0.0 || own_lon != 0.0) {
         slot->distance_km =
             (float)s_parser.distance(own_lon, own_lat, slot->lon, slot->lat);
@@ -1297,7 +1314,7 @@ bool buildPositionInfo(char *out, size_t out_size, const char *comment)
     }
 
     double lat = 0.0, lon = 0.0, alt = 0.0;
-    ownPosition(&lat, &lon, &alt);
+    ownPositionLocked(&lat, &lon, &alt);
 
     const std::string lat_str = s_parser.deg2lat(lat);
     const std::string lon_str = s_parser.deg2lon(lon);
@@ -2102,7 +2119,7 @@ extern "C" void APRS_SERVICE_Init(void)
     if (s_task != nullptr) {
         return;
     }
-    s_cfg_mutex = xSemaphoreCreateMutex();
+    s_cfg_mutex = xSemaphoreCreateRecursiveMutex();
     s_station_mutex = xSemaphoreCreateMutex();
     loadConfig();
     // The PCA9555 is not up yet at this point of boot, so the GPS_EN line
@@ -2571,6 +2588,9 @@ extern "C" bool APRS_SERVICE_SendRawLine(const char *line)
 
 extern "C" void APRS_SERVICE_BeginBatch(void)
 {
+    if (s_cfg_mutex == nullptr) {
+        return;
+    }
     lockCfg();
     ++s_batch_depth;
     unlockCfg();
@@ -2578,6 +2598,9 @@ extern "C" void APRS_SERVICE_BeginBatch(void)
 
 extern "C" void APRS_SERVICE_EndBatch(void)
 {
+    if (s_cfg_mutex == nullptr) {
+        return;
+    }
     lockCfg();
     bool flush = false;
     if (s_batch_depth > 0) {
