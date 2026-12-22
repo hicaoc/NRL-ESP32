@@ -11,6 +11,7 @@ struct NrlAtCommandResult {
     bool restart_wifi = false;
     bool restart_udp = false;
     bool reboot = false;
+    bool factory_reset = false;
     uint8_t payload[NRL_AT_REPLY_CAPACITY] = {};
     size_t payload_size = 0u;
 };

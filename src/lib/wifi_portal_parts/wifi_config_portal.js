@@ -241,7 +241,10 @@ const translations = {
         aprsMessageHint: 'Sent over APRS-IS when linked, and as AFSK on every enabled audio path.',
         aprsMsgDest: 'Addressee callsign (A-Z 0-9 -, e.g. BI4UMD-9)',
         aprsMsgText: 'Message text (up to 67 bytes)',
-        aprsMsgSend: 'Send message',
+        aprsMsgSend: 'Send (switches)',
+        aprsMsgRf: 'TX to RF / Speaker',
+        aprsMsgNrl: 'TX to NRL Network',
+        aprsMsgIs: 'Send to APRS-IS',
         aprsMsgSent: 'Sent',
         gpsLive: 'GPS Live Information',
         gpsFixStatus: 'Fix status',
@@ -271,7 +274,10 @@ const translations = {
         aprsLat: 'Default latitude (WGS-84 ddmm.mmmm or decimal degrees; N added automatically)',
         aprsLon: 'Default longitude (WGS-84 dddmm.mmmm or decimal degrees; E added automatically)',
         aprsComment: 'Beacon comment (up to 219 UTF-8 bytes)',
-        aprsBeaconNow: 'Beacon now',
+        aprsBeaconNow: 'Beacon (switches)',
+        aprsBeaconRf: 'TX to RF / Speaker',
+        aprsBeaconNrl: 'TX to NRL Network',
+        aprsBeaconIs: 'Send to APRS-IS',
         aprsStations: 'Stations Heard',
         aprsStnCall: 'Callsign',
         aprsStnPos: 'Lat / Lon',
@@ -598,7 +604,10 @@ const translations = {
         aprsMessageHint: '已连接时经 APRS-IS 发送，同时以 AFSK 音频经所有已启用的通道发送。',
         aprsMsgDest: '收信呼号（A-Z 0-9 -，例如 BI4UMD-9）',
         aprsMsgText: '消息内容（最多 67 字节）',
-        aprsMsgSend: '发送消息',
+        aprsMsgSend: '按开关发送',
+        aprsMsgRf: '射频/扬声器发射',
+        aprsMsgNrl: 'NRL 网络发射',
+        aprsMsgIs: 'APRS-IS 发送',
         aprsMsgSent: '已发送',
         gpsLive: 'GPS 实时信息',
         gpsFixStatus: '定位状态',
@@ -628,7 +637,10 @@ const translations = {
         aprsLat: '默认纬度 (WGS-84 ddmm.mmmm 或十进制度，自动补N)',
         aprsLon: '默认经度 (WGS-84 dddmm.mmmm 或十进制度，自动补E)',
         aprsComment: '信标注释（最多 219 个 UTF-8 字节）',
-        aprsBeaconNow: '立即发信标',
+        aprsBeaconNow: '按开关发信标',
+        aprsBeaconRf: '射频/扬声器发射',
+        aprsBeaconNrl: 'NRL 网络发射',
+        aprsBeaconIs: 'APRS-IS 发送',
         aprsStations: '收到的台站',
         aprsStnCall: '呼号',
         aprsStnPos: '纬度/经度',
@@ -730,6 +742,9 @@ Object.assign(translations.en, {
   dashRebootConfirm: 'Reboot the device now?',
   dashRebooting: 'Rebooting device, waiting to reconnect...',
   dashRebooted: 'Device is back online.',
+  dashFactoryReset: 'Factory Reset',
+  dashFactoryResetConfirm: 'Restore all settings to factory defaults?\n\nThis will erase Wi-Fi, callsign, NRL, audio, APRS, FMO and all other saved settings, then reboot into setup AP mode.',
+  dashFactoryResetting: 'Erasing all settings and rebooting into setup AP mode...',
   dashNetTitle: 'Network',
   dashNrlTitle: 'NRL Link',
   dashFmoTitle: 'FMO-V4 Link',
@@ -847,6 +862,9 @@ Object.assign(translations.zh, {
   dashRebootConfirm: '确定立即重启设备吗？',
   dashRebooting: '设备正在重启，等待重新上线...',
   dashRebooted: '设备已重新上线。',
+  dashFactoryReset: '恢复出厂设置',
+  dashFactoryResetConfirm: '确定恢复出厂默认设置吗？\n\n将清空 Wi-Fi、呼号、NRL、音频、APRS、FMO 等全部已保存配置并重启设备，重启后请连接设备热点重新配网。',
+  dashFactoryResetting: '正在恢复出厂默认设置并重启，重启后请连接设备热点重新配网...',
   dashNetTitle: '网络连接',
   dashNrlTitle: 'NRL 通联',
   dashFmoTitle: 'FMO-V4 通联',
@@ -2276,11 +2294,17 @@ Object.assign(translations.zh, {
 
     function systemAction(action) {
       if (action === 'reboot' && !confirm(t('dashRebootConfirm'))) return;
+      if (action === 'factory_reset' && !confirm(t('dashFactoryResetConfirm'))) return;
       const body = new URLSearchParams({ action });
       fetch('/api/system', { method: 'POST', body, cache: 'no-store' })
         .then((r) => r.json())
         .then((res) => {
           if (!res || !res.ok) throw new Error((res && res.error) || t('saveFailed'));
+          if (action === 'factory_reset') {
+            stopPagePollers();
+            showToast(t('dashFactoryResetting'), 'ok');
+            return;
+          }
           showToast(t('dashRebooting'), 'ok');
           let tries = 0;
           const waitBack = () => {

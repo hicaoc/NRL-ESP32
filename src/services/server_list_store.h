@@ -39,6 +39,8 @@ bool SERVER_LIST_STORE_Read(ServerListKind kind, uint8_t **payload,
                             size_t *payload_size);
 bool SERVER_LIST_STORE_Write(ServerListKind kind, const void *payload,
                              size_t payload_size);
+// Removes all stored server lists and FMO identity files during factory reset.
+bool SERVER_LIST_STORE_ClearAll(void);
 
 // Looks up the friendly name of the configured NRL endpoint in the cached
 // platform-server JSON. The JSON payload is read into PSRAM and scanned

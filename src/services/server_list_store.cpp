@@ -530,6 +530,38 @@ extern "C" bool SERVER_LIST_STORE_Write(const ServerListKind kind,
     return ok;
 }
 
+extern "C" bool SERVER_LIST_STORE_ClearAll(void)
+{
+    if (!SERVER_LIST_STORE_Init()) return false;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    static const ServerListKind kAllKinds[] = {
+        SERVER_LIST_NRL,
+        SERVER_LIST_FMO,
+        SERVER_FILE_FMO_USER_CERT,
+        SERVER_FILE_FMO_INTERMEDIATE_CERT,
+        SERVER_FILE_FMO_DEVICE_KEY,
+    };
+    for (ServerListKind kind : kAllKinds) {
+        char main_path[64] = {};
+        char temp_path[64] = {};
+        char backup_path[64] = {};
+        if (!paths(kind, main_path, sizeof(main_path), temp_path,
+                   sizeof(temp_path), backup_path, sizeof(backup_path))) {
+            continue;
+        }
+        (void)remove(main_path);
+        (void)remove(temp_path);
+        (void)remove(backup_path);
+        const unsigned idx = static_cast<unsigned>(kind);
+        if (idx < sizeof(s_generation) / sizeof(s_generation[0])) {
+            s_generation[idx] = s_generation[idx] + 1u;
+        }
+    }
+    xSemaphoreGive(s_mutex);
+    ESP_LOGI(TAG, "cleared all stored server lists and FMO certificates");
+    return true;
+}
+
 extern "C" bool SERVER_LIST_STORE_FindNrlServerName(
     const char *host, const uint16_t port, char *name, const size_t name_size)
 {

@@ -1142,6 +1142,7 @@ std::string WifiConfigPortalView_BuildHomeCards(void)
     <div class="dash-hero-actions">
       <a class="button btn-small" href="/update" data-i18n="firmwareUpdate">Firmware Update</a>
       <button type="button" class="secondary btn-small" id="dash-reboot-btn" onclick="systemAction('reboot')" data-i18n="dashReboot">Reboot</button>
+      <button type="button" class="secondary danger-outline btn-small" id="dash-factory-reset-btn" onclick="systemAction('factory_reset')" data-i18n="dashFactoryReset">Factory Reset</button>
     </div>
   </section>
 

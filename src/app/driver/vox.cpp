@@ -182,7 +182,14 @@ extern "C" void VOX_ProcessFrame(const int16_t *samples, const size_t count)
     }
     s_held_peak.store(held_peak, std::memory_order_relaxed);
 
+    // Suppress Software VOX whenever the board is actively outputting downlink
+    // or APRS RF audio (STATUS_IO_IsPttActive), so acoustic/cable crosstalk
+    // from the DAC/speaker cannot trigger VOX and bounce back into the NRL
+    // network uplink. On Gezipai/S31/RF boards STATUS_IO_IsPttActive tracks
+    // downlink/APRS playback only (never mic TX), and on BH4TDV boards VOX
+    // feeds SQL rather than PTT, so normal mic VOX is unaffected.
     if (!cfg_enabled ||
+        STATUS_IO_IsPttActive() ||
 #if defined(NRL_PIN_LOOP_TEST_BUTTON) && NRL_PIN_LOOP_TEST_BUTTON >= 0
         // The loopback self-test must never key the radio: treat VOX as
         // disabled while the LOOP button holds the local mic->DAC loop open,

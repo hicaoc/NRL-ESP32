@@ -99,6 +99,7 @@ bool s_downlink_playback_active = false;
 bool s_voice_stream_logged = false;
 bool s_voice_decode_logged = false;
 bool s_reboot_pending = false;
+bool s_factory_reset_pending = false;
 int16_t s_voice_decode_peak_max = 0;
 uint32_t s_voice_decode_sample_total = 0u;
 uint32_t s_voice_decode_chunks = 0u;
@@ -1306,6 +1307,9 @@ static void processSerialAtLine(char *line)
                       s_serial_at_result.restart_udp ? 1 : 0);
         restartTransport(s_serial_at_result.restart_wifi, s_serial_at_result.restart_udp);
     }
+    if (s_serial_at_result.factory_reset) {
+        s_factory_reset_pending = true;
+    }
     if (s_serial_at_result.reboot) {
         scheduleReboot();
     }
@@ -1377,6 +1381,11 @@ static void bridgeTask(void *)
             }
             if (s_reboot_pending &&
                 static_cast<int32_t>(static_cast<uint32_t>(esp_timer_get_time() / 1000ULL) - s_reboot_at_ms) >= 0) {
+                NRL_USB_Console_Flush();
+                if (s_factory_reset_pending) {
+                    s_factory_reset_pending = false;
+                    (void)EXTERNAL_RADIO_FactoryReset();
+                }
                 esp_restart();
             }
             STATUS_IO_Poll();
@@ -1522,6 +1531,10 @@ static void bridgeTask(void *)
         if (s_reboot_pending && static_cast<int32_t>(now - s_reboot_at_ms) >= 0) {
             ESP_LOGI(TAG, "reboot now");
             NRL_USB_Console_Flush();
+            if (s_factory_reset_pending) {
+                s_factory_reset_pending = false;
+                (void)EXTERNAL_RADIO_FactoryReset();
+            }
             esp_restart();
         }
 

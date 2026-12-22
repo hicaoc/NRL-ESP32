@@ -14,6 +14,10 @@ uint8_t EXTERNAL_RADIO_GetChannel(void);
 bool EXTERNAL_RADIO_SetChannel(uint8_t channel, bool persist);
 bool EXTERNAL_RADIO_SaveConfig(void);
 bool EXTERNAL_RADIO_ResetNetworkConfig(void);
+// Erase all persisted NVS namespaces and LittleFS config/cert files so the
+// next reboot starts cleanly from factory defaults. Caller must reboot
+// immediately afterward.
+bool EXTERNAL_RADIO_FactoryReset(void);
 // Debug logging master switch (AT+DEBUGLOG). OFF lowers the global log level
 // to WARN so INFO chatter (voice start, FMO discovery, ...) stops flooding
 // the UART. Stored in a dedicated NVS key, outside the versioned config blob.

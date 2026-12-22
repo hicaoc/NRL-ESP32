@@ -10,6 +10,7 @@
 #include "../../lib/nrl_audio_config.h"
 #include "../../lib/nrl_bt_hfp.h"
 #include "../../services/config_notify.h"
+#include "../../services/server_list_store.h"
 #if defined(NRL_ENABLE_AUDIO_AFE) && NRL_ENABLE_AUDIO_AFE
 #include "aec/aec_processor.h"
 #endif
@@ -26,6 +27,7 @@
 #include <freertos/portmacro.h>
 #include <freertos/semphr.h>
 #include <nvs.h>
+#include <nvs_flash.h>
 
 #include <atomic>
 #include <ctype.h>
@@ -1405,6 +1407,27 @@ extern "C" bool EXTERNAL_RADIO_ResetNetworkConfig(void)
     applyNetworkDefaults();
     normalizeConfig();
     return savePersistedConfig();
+}
+
+extern "C" bool EXTERNAL_RADIO_FactoryReset(void)
+{
+    ESP_LOGW(TAG, "[FACTORY] erasing all persisted NVS settings and LittleFS files");
+    (void)SERVER_LIST_STORE_ClearAll();
+    SemaphoreHandle_t mtx = ensurePersistMutex();
+    if (mtx != nullptr) {
+        (void)xSemaphoreTakeRecursive(mtx, pdMS_TO_TICKS(500));
+    }
+    (void)nvs_flash_deinit();
+    const esp_err_t err = nvs_flash_erase();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "[FACTORY] nvs_flash_erase failed: %d", static_cast<int>(err));
+    } else {
+        ESP_LOGW(TAG, "[FACTORY] NVS erased; rebooting to factory defaults");
+    }
+    if (mtx != nullptr) {
+        xSemaphoreGiveRecursive(mtx);
+    }
+    return err == ESP_OK;
 }
 
 const ExternalRadioConfig *EXTERNAL_RADIO_GetConfig(void)

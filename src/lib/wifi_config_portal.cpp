@@ -338,6 +338,7 @@ unsigned long s_ap_close_at_ms = 0UL;
 unsigned long s_sta_disconnect_started_ms = 0UL;
 bool s_boot_pressed = false;
 std::atomic<bool> s_update_reboot_pending{false};
+std::atomic<bool> s_factory_reset_pending{false};
 unsigned long s_boot_press_started_ms = 0UL;
 std::atomic<unsigned long> s_update_reboot_at_ms{0UL};
 volatile bool s_wifi_apply_pending = false;
@@ -2577,12 +2578,27 @@ static esp_err_t handleSaveAprs(httpd_req_t *req)
     if (ok && s_server.hasArg("aprs_beacon")) {
         ok = APRS_SERVICE_SendBeaconNow();
     }
-    if (ok && s_server.hasArg("aprs_msg")) {
+    if (ok && s_server.hasArg("aprs_beacon_rf")) {
+        ok = APRS_SERVICE_SendBeaconTo(APRS_TX_TARGET_RF);
+    }
+    if (ok && s_server.hasArg("aprs_beacon_nrl")) {
+        ok = APRS_SERVICE_SendBeaconTo(APRS_TX_TARGET_NRL);
+    }
+    if (ok && s_server.hasArg("aprs_beacon_is")) {
+        ok = APRS_SERVICE_SendBeaconTo(APRS_TX_TARGET_IS);
+    }
+    if (ok && (s_server.hasArg("aprs_msg") || s_server.hasArg("aprs_msg_rf") ||
+               s_server.hasArg("aprs_msg_nrl") || s_server.hasArg("aprs_msg_is"))) {
+        uint8_t msg_target = APRS_TX_TARGET_AUTO;
+        if (s_server.hasArg("aprs_msg_rf")) msg_target = APRS_TX_TARGET_RF;
+        else if (s_server.hasArg("aprs_msg_nrl")) msg_target = APRS_TX_TARGET_NRL;
+        else if (s_server.hasArg("aprs_msg_is")) msg_target = APRS_TX_TARGET_IS;
         // Manual text message: both fields required, the service validates
         // the addressee charset and the message length/encoding.
         ok = s_server.hasArg("aprs_msg_dest") && s_server.hasArg("aprs_msg_text") &&
-             APRS_SERVICE_SendMessage(s_server.arg("aprs_msg_dest").c_str(),
-                                      s_server.arg("aprs_msg_text").c_str());
+             APRS_SERVICE_SendMessageTo(s_server.arg("aprs_msg_dest").c_str(),
+                                        s_server.arg("aprs_msg_text").c_str(),
+                                        msg_target);
     }
 
     APRS_SERVICE_EndBatch();
@@ -4281,6 +4297,15 @@ static esp_err_t handleApiSystem(httpd_req_t *req)
                          : "{\"ok\":false,\"error\":\"reset failed\"}");
         return ESP_OK;
     }
+    if (action == "factory_reset") {
+        s_factory_reset_pending.store(true, std::memory_order_release);
+        s_update_reboot_at_ms.store(nowMsCfg() + 500UL, std::memory_order_relaxed);
+        s_update_reboot_pending.store(true, std::memory_order_release);
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(200, "application/json; charset=utf-8",
+                      "{\"ok\":true,\"action\":\"factory_reset\"}");
+        return ESP_OK;
+    }
     s_server.sendHeader("Cache-Control", "no-store");
     s_server.send(400, "application/json; charset=utf-8",
                   "{\"ok\":false,\"error\":\"unknown action\"}");
@@ -4701,6 +4726,9 @@ static esp_err_t handleLocalAt(httpd_req_t *req)
     if (result.restart_wifi || result.restart_udp) {
         NRLAudioBridge_ApplyConfig(result.restart_wifi, result.restart_udp);
     }
+    if (result.factory_reset) {
+        s_factory_reset_pending.store(true, std::memory_order_release);
+    }
     if (result.reboot) {
         s_update_reboot_at_ms.store(nowMsCfg() + 500UL, std::memory_order_relaxed);
         s_update_reboot_pending.store(true, std::memory_order_release);
@@ -4911,7 +4939,10 @@ void WifiConfigPortal_Poll(void)
     if (s_update_reboot_pending.load(std::memory_order_acquire) &&
         (nowMsCfg() - s_update_reboot_at_ms.load(std::memory_order_relaxed)) < 0x80000000UL) {
         s_update_reboot_pending.store(false, std::memory_order_relaxed);
-        ESP_LOGI(TAG, "OTA reboot now");
+        if (s_factory_reset_pending.exchange(false, std::memory_order_acq_rel)) {
+            (void)EXTERNAL_RADIO_FactoryReset();
+        }
+        ESP_LOGI(TAG, "reboot now");
         vTaskDelay(pdMS_TO_TICKS(100));
         esp_restart();
     }

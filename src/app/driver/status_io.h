@@ -12,8 +12,11 @@ void STATUS_IO_Init(void);
 void STATUS_IO_Poll(void);
 void STATUS_IO_SetPttActive(bool active);
 // FMO downlink owns a second network-audio latch. The physical PTT/radio
-// output remains asserted until both the NRL and FMO downlinks are idle.
+// output remains asserted until NRL, FMO and APRS RF outputs are all idle.
 void STATUS_IO_SetFmoPttActive(bool active);
+// APRS RF AFSK transmit owns an independent radio-PTT latch so RF beacons
+// and messages key hardware PTT (and suppress Software VOX feedback).
+void STATUS_IO_SetAprsPttActive(bool active);
 void STATUS_IO_NotifyHeartbeatReceived(void);
 // True while NRL server traffic has arrived within the last few seconds (same
 // window as the white NET LED): the practical "NRL server link up" signal.

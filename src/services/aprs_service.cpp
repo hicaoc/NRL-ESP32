@@ -3,12 +3,17 @@
 
 #include "audio/audio_router.h"
 #include "audio/audio_focus.h"
+#include "driver/audio_passthrough.h"
 #include "driver/bh4tdv_rf_io.h"
 #include "driver/board_pins.h"
 #include "driver/display.h"
+#if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+#include "driver/es8311.h"
+#endif
 #include "driver/external_radio.h"
 #include "driver/gps_serial.h"
 #include "driver/serial_port_config.h"
+#include "driver/status_io.h"
 #include "lib/aprs/aprs_ax25.h"
 #include "lib/aprs/aprs_modem.h"
 #include "lib/aprs/parse_aprs.h"
@@ -220,9 +225,33 @@ char s_last_packet[300] = {0};
 char s_last_packet_summary[160] = {0};
 uint32_t s_last_packet_seq = 0;
 
-// TX pacing
+// TX pacing and per-frame AFSK destination queue.
+// Keeping a small PSRAM queue lets each queued frame carry its own destination
+// bitmask (RF speaker/PTT vs NRL voice uplink) so RF and NRL traffic never
+// cross-leak through the single Bell 202 modulator, and hardware PTT stays
+// held briefly after the modulator stops while the output DMA drains.
+constexpr size_t kAfskQueueLen = 4u;
+constexpr uint32_t kAprsPttTailHoldMs = 150u;
+struct AfskTxItem {
+    uint8_t raw[AX25_FRAME_MAX_SIZE];
+    uint16_t size;
+    uint8_t targets; // APRS_TX_TARGET_RF | APRS_TX_TARGET_NRL
+};
+NRL_PSRAM_BSS AfskTxItem s_afsk_queue[kAfskQueueLen];
+size_t s_afsk_q_head = 0u;
+size_t s_afsk_q_tail = 0u;
+size_t s_afsk_q_count = 0u;
+uint8_t s_active_afsk_targets = 0u;
+bool s_afsk_armed = false;
+bool s_aprs_rf_ptt_held = false;
+bool s_aprs_nrl_mic_parked = false;
+bool s_tx_focus_held = false;
+uint32_t s_aprs_ptt_release_at_ms = 0u;
+
 bool s_tx_pumping = false;
 uint32_t s_last_beacon_ms = 0; // 0 = beacon at the next enabled task tick
+volatile bool s_manual_beacon_pending = false;
+volatile uint8_t s_manual_beacon_mask = 0u;
 
 // Manual text message: single pending slot filled by the public API from any
 // task, consumed (and transmitted) by the APRS task that owns the APRS-IS
@@ -231,6 +260,7 @@ constexpr size_t kMsgDestMax = 9u;   // AX.25 callsign-SSID field width
 constexpr size_t kMsgTextMax = 67u;  // APRS message body limit (bytes)
 char s_msg_dest[kMsgDestMax + 1u] = {};
 char s_msg_text[kMsgTextMax + 1u] = {};
+volatile uint8_t s_msg_target_mask = APRS_TX_TARGET_AUTO;
 volatile bool s_msg_pending = false;
 uint32_t s_msg_seq = 0;
 // Raw uplink slot for pre-built TNC2 lines (FMO STATION broadcast):
@@ -1126,7 +1156,7 @@ bool parseTnc2(const char *line_in, bool via_rf)
 
 // Gateway helpers implemented further down in the RF RX section.
 bool fwdIsOwnSource(const char *line, const char *call);
-bool fwdToAfsk(const char *line, bool sanitize, bool add_own_digi);
+bool fwdToAfsk(const char *line, bool sanitize, bool add_own_digi, uint8_t afsk_targets);
 
 void isDisconnect()
 {
@@ -1280,14 +1310,16 @@ void isPoll()
                         // Each direction also needs its transmitter route on;
                         // IS-only header entries get stripped before TX.
                         lockCfg();
-                        const bool is_to_afsk =
-                            (s_cfg.fwd[APRS_FWD_IS_TO_RF] && s_cfg.rf_tx_enabled) ||
-                            (s_cfg.fwd[APRS_FWD_IS_TO_NRL] && s_cfg.nrl_tx_enabled);
+                        const uint8_t is_afsk_targets =
+                            ((s_cfg.fwd[APRS_FWD_IS_TO_RF] && s_cfg.rf_tx_enabled)
+                                 ? APRS_TX_TARGET_RF : 0u) |
+                            ((s_cfg.fwd[APRS_FWD_IS_TO_NRL] && s_cfg.nrl_tx_enabled)
+                                 ? APRS_TX_TARGET_NRL : 0u);
                         char call[16];
                         myCallsign(call, sizeof(call));
                         unlockCfg();
-                        if (is_to_afsk && !fwdIsOwnSource(s_is_line, call)) {
-                            fwdToAfsk(s_is_line, true, false);
+                        if (is_afsk_targets != 0u && !fwdIsOwnSource(s_is_line, call)) {
+                            fwdToAfsk(s_is_line, true, false, is_afsk_targets);
                         }
                     }
                     s_is_line_len = 0;
@@ -1361,13 +1393,38 @@ bool buildPositionInfo(char *out, size_t out_size, const char *comment)
     return true;
 }
 
-bool sendBeacon()
+bool enqueueAfskFrame(const uint8_t *raw, uint16_t size, uint8_t targets)
+{
+    targets &= (APRS_TX_TARGET_RF | APRS_TX_TARGET_NRL);
+    if (targets == 0u || raw == nullptr || size == 0u || size > AX25_FRAME_MAX_SIZE) {
+        return false;
+    }
+    if (s_afsk_q_count >= kAfskQueueLen) {
+        ESP_LOGW(TAG, "AFSK TX queue full, dropping frame");
+        return false;
+    }
+    AfskTxItem &slot = s_afsk_queue[s_afsk_q_tail];
+    memcpy(slot.raw, raw, size);
+    slot.size = size;
+    slot.targets = targets;
+    s_afsk_q_tail = (s_afsk_q_tail + 1u) % kAfskQueueLen;
+    ++s_afsk_q_count;
+    return true;
+}
+
+bool sendBeacon(uint8_t target_mask = APRS_TX_TARGET_AUTO)
 {
     lockCfg();
-    const bool net = s_cfg.net_enabled;
-    // One modem TX queue feeds both audio destinations; the router fan-out
-    // (see applyRouteState) decides speaker and/or NRL uplink.
-    const bool rf = s_cfg.rf_tx_enabled || s_cfg.nrl_tx_enabled;
+    const bool auto_mode = (target_mask == APRS_TX_TARGET_AUTO);
+    const bool net = auto_mode ? s_cfg.net_enabled
+                               : ((target_mask & APRS_TX_TARGET_IS) != 0u);
+    const bool want_rf = auto_mode ? s_cfg.rf_tx_enabled
+                                   : ((target_mask & APRS_TX_TARGET_RF) != 0u);
+    const bool want_nrl = auto_mode ? s_cfg.nrl_tx_enabled
+                                    : ((target_mask & APRS_TX_TARGET_NRL) != 0u);
+    const uint8_t afsk_targets =
+        (want_rf ? APRS_TX_TARGET_RF : 0u) |
+        (want_nrl ? APRS_TX_TARGET_NRL : 0u);
     const bool can_beacon = beaconPositionAllowed();
     char call[16];
     myCallsign(call, sizeof(call));
@@ -1456,7 +1513,7 @@ bool sendBeacon()
         s_tx_count++;
     }
 
-    if (rf && have_rf_info) {
+    if (afsk_targets != 0u && have_rf_info) {
         char frame_txt[320];
         if (path[0] != '\0') {
             snprintf(frame_txt, sizeof(frame_txt), "%s>NRLBOX,%s:%s", call, path, rf_info);
@@ -1468,9 +1525,12 @@ bool sendBeacon()
             static AX25Ctx ctx;
             static uint8_t raw[AX25_FRAME_MAX_SIZE];
             const int size = hdlcFrame(raw, sizeof(raw), &ctx, &frame);
-            if (size > 0 && Ax25WriteTxFrame(raw, (uint16_t)size) != nullptr) {
-                Ax25TransmitBuffer();
+            if (size > 0 && enqueueAfskFrame(raw, (uint16_t)size, afsk_targets)) {
                 s_tx_count++;
+                ESP_LOGI(TAG, "beacon -> AFSK (rf=%d nrl=%d): %s",
+                         (afsk_targets & APRS_TX_TARGET_RF) ? 1 : 0,
+                         (afsk_targets & APRS_TX_TARGET_NRL) ? 1 : 0,
+                         rf_info);
             }
         }
     }
@@ -1479,11 +1539,11 @@ bool sendBeacon()
 
 // ------------------------------------------------------------------ RF TX ---
 
-// Transmit the pending manual text message on every enabled path. Runs on
+// Transmit the pending manual text message on the requested path(s). Runs on
 // the APRS task (socket + modem TX queue owner). The APRS message format is
 // ":ADDRESSEE:payload" with the addressee field space-padded to 9 chars;
 // a {seq suffix marks it as an acknowledged-style message.
-void sendMessage()
+void sendMessage(uint8_t target_mask)
 {
     char dest[kMsgDestMax + 1u];
     char text[kMsgTextMax + 1u];
@@ -1491,8 +1551,16 @@ void sendMessage()
     snprintf(text, sizeof(text), "%s", s_msg_text);
 
     lockCfg();
-    const bool net = s_cfg.net_enabled;
-    const bool rf = s_cfg.rf_tx_enabled || s_cfg.nrl_tx_enabled;
+    const bool auto_mode = (target_mask == APRS_TX_TARGET_AUTO);
+    const bool net = auto_mode ? s_cfg.net_enabled
+                               : ((target_mask & APRS_TX_TARGET_IS) != 0u);
+    const bool want_rf = auto_mode ? s_cfg.rf_tx_enabled
+                                   : ((target_mask & APRS_TX_TARGET_RF) != 0u);
+    const bool want_nrl = auto_mode ? s_cfg.nrl_tx_enabled
+                                    : ((target_mask & APRS_TX_TARGET_NRL) != 0u);
+    const uint8_t afsk_targets =
+        (want_rf ? APRS_TX_TARGET_RF : 0u) |
+        (want_nrl ? APRS_TX_TARGET_NRL : 0u);
     char call[16];
     myCallsign(call, sizeof(call));
     char path[17];
@@ -1519,7 +1587,7 @@ void sendMessage()
         ESP_LOGI(TAG, "message -> IS: %s", info);
     }
 
-    if (rf) {
+    if (afsk_targets != 0u) {
         char frame_txt[320];
         if (path[0] != '\0') {
             snprintf(frame_txt, sizeof(frame_txt), "%s>NRLBOX,%s:%s", call, path, info);
@@ -1531,10 +1599,12 @@ void sendMessage()
             static AX25Ctx ctx;
             static uint8_t raw[AX25_FRAME_MAX_SIZE];
             const int size = hdlcFrame(raw, sizeof(raw), &ctx, &frame);
-            if (size > 0 && Ax25WriteTxFrame(raw, (uint16_t)size) != nullptr) {
-                Ax25TransmitBuffer();
+            if (size > 0 && enqueueAfskFrame(raw, (uint16_t)size, afsk_targets)) {
                 s_tx_count++;
-                ESP_LOGI(TAG, "message -> AFSK: %s", info);
+                ESP_LOGI(TAG, "message -> AFSK (rf=%d nrl=%d): %s",
+                         (afsk_targets & APRS_TX_TARGET_RF) ? 1 : 0,
+                         (afsk_targets & APRS_TX_TARGET_NRL) ? 1 : 0,
+                         info);
             }
         }
     }
@@ -1548,20 +1618,26 @@ void txPump()
 
     if (!ModemIsTransmitting()) {
         if (s_tx_pumping) {
-            AudioFocus_NotifyVoiceEnd();
+            if (s_tx_focus_held) {
+                AudioFocus_NotifyVoiceEnd();
+                s_tx_focus_held = false;
+            }
+            s_tx_pumping = false;
+            s_active_afsk_targets = 0u;
         }
-        s_tx_pumping = false;
         return;
     }
+    const bool rf_tx = (s_active_afsk_targets & APRS_TX_TARGET_RF) != 0u;
+    const bool nrl_tx = (s_active_afsk_targets & APRS_TX_TARGET_NRL) != 0u;
     if (!s_tx_pumping) {
         s_tx_pumping = true;
         tx_start_us = esp_timer_get_time();
         tx_pushed_samples = 0;
-        AudioFocus_NotifyVoiceStart(); // pause music playback for the beacon
+        if (rf_tx) {
+            AudioFocus_NotifyVoiceStart(); // pause music playback for RF beacon
+            s_tx_focus_held = true;
+        }
     }
-    lockCfg();
-    const bool nrl_tx = s_cfg.enabled && s_cfg.nrl_tx_enabled;
-    unlockCfg();
     // Keep only one 20 ms frame ahead of wall clock. A larger lead is harmless
     // for the queued speaker path, but the NRL sink sends synchronously: the
     // previous 200 ms lead emitted roughly ten voice packets back-to-back at
@@ -1583,8 +1659,10 @@ void txPump()
                 break;
             }
         }
-        AudioRouter_PushFrame(AUDIO_SRC_APRS, MODEM_TX_SAMPLE_RATE, chunk,
-                              kTxChunkSamples);
+        if (rf_tx) {
+            AudioRouter_PushFrame(AUDIO_SRC_APRS, MODEM_TX_SAMPLE_RATE, chunk,
+                                  kTxChunkSamples);
+        }
         if (nrl_tx && !NRLAudioBridge_SendGeneratedPcm8k(chunk, kTxChunkSamples)) {
             ESP_LOGW(TAG, "NRL AFSK packet send failed");
         }
@@ -1719,15 +1797,14 @@ bool fwdSanitizeHeader(const char *line, char *out, size_t out_size)
     return true;
 }
 
-// Inject a TNC2 line into the modem TX queue (AFSK out over whatever routes
-// are enabled: speaker and/or NRL uplink). `sanitize` strips IS-only header
-// entries first; `add_own_digi` appends our callsign to the path so other
-// gateway nodes can detect the hop and break RF<->NRL loops. Runs on the
-// APRS task only.
-bool fwdToAfsk(const char *line, bool sanitize, bool add_own_digi)
+// Inject a TNC2 line into the AFSK TX queue for the exact requested targets
+// (speaker/RF and/or NRL uplink). `sanitize` strips IS-only header entries
+// first; `add_own_digi` appends our callsign to the path so other gateway
+// nodes can detect the hop and break RF<->NRL loops. Runs on the APRS task only.
+bool fwdToAfsk(const char *line, bool sanitize, bool add_own_digi, uint8_t afsk_targets)
 {
     const uint32_t now = nowMs();
-    if (now - s_last_fwd_afsk_ms < kFwdAfskMinGapMs) {
+    if (afsk_targets == 0u || now - s_last_fwd_afsk_ms < kFwdAfskMinGapMs) {
         return false;
     }
     char txt[400];
@@ -1757,12 +1834,14 @@ bool fwdToAfsk(const char *line, bool sanitize, bool add_own_digi)
     static AX25Ctx ctx;
     static uint8_t raw[AX25_FRAME_MAX_SIZE];
     const int size = hdlcFrame(raw, sizeof(raw), &ctx, &frame);
-    if (size <= 0 || Ax25WriteTxFrame(raw, (uint16_t)size) == nullptr) {
+    if (size <= 0 || !enqueueAfskFrame(raw, (uint16_t)size, afsk_targets)) {
         return false;
     }
-    Ax25TransmitBuffer();
     s_last_fwd_afsk_ms = now;
-    ESP_LOGI(TAG, "gateway -> AFSK: %s", txt);
+    ESP_LOGI(TAG, "gateway -> AFSK (rf=%d nrl=%d): %s",
+             (afsk_targets & APRS_TX_TARGET_RF) ? 1 : 0,
+             (afsk_targets & APRS_TX_TARGET_NRL) ? 1 : 0,
+             txt);
     return true;
 }
 
@@ -1916,9 +1995,11 @@ void rxFramePoll()
         const bool fwd_afsk_sw = s_cfg.fwd[via_nrl ? APRS_FWD_NRL_TO_RF
                                                    : APRS_FWD_RF_TO_NRL];
         // AFSK relay only makes sense when the destination transmitter is on:
-        // RF->NRL needs the NRL uplink, NRL->RF the speaker route.
-        const bool fwd_afsk = fwd_afsk_sw &&
-            (via_nrl ? s_cfg.rf_tx_enabled : s_cfg.nrl_tx_enabled);
+        // RF->NRL needs the NRL uplink, NRL->RF the speaker/radio route.
+        const uint8_t fwd_afsk_targets =
+            (fwd_afsk_sw && (via_nrl ? s_cfg.rf_tx_enabled : s_cfg.nrl_tx_enabled))
+                ? (via_nrl ? APRS_TX_TARGET_RF : APRS_TX_TARGET_NRL)
+                : 0u;
         char call[16];
         myCallsign(call, sizeof(call));
         unlockCfg();
@@ -1929,36 +2010,19 @@ void rxFramePoll()
             !fwdHasQConstruct(line)) {
             fwdToIs(line, call);
         }
-        if (fwd_afsk && !fwdPathContainsCall(line, call)) {
-            fwdToAfsk(line, false, true);
+        if (fwd_afsk_targets != 0u && !fwdPathContainsCall(line, call)) {
+            fwdToAfsk(line, false, true, fwd_afsk_targets);
         }
     }
 }
 
 // -------------------------------------------------------------------- task --
 
-void modemPtt(bool on)
-{
-    // VOX keying only: the TXDelay preamble gives the radio's VOX time to
-    // open. Kept as a hook for boards that grow a hard PTT line.
-    ESP_LOGI(TAG, "PTT %s", on ? "on" : "off");
-    // Exclusive NRL uplink while the AFSK frame is on air: the modem audio
-    // must be the only producer in the G.711/Opus accumulator, so the mic
-    // (and BT headset mic) routes are parked for the duration.
-    lockCfg();
-    const bool nrl_tx = s_cfg.enabled && s_cfg.nrl_tx_enabled;
-    unlockCfg();
-    if (nrl_tx && !FMO_IsTransmitSelected()) {
-        AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, !on);
-        AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, !on);
-    }
-}
-
 void applyRouteState()
 {
     lockCfg();
     const bool rx = s_cfg.enabled && s_cfg.rf_rx_enabled;
-    const bool tx = s_cfg.enabled && s_cfg.rf_tx_enabled;
+    const bool tx = s_cfg.enabled && (s_cfg.rf_tx_enabled || s_aprs_rf_ptt_held);
     const bool nrl_rx = s_cfg.enabled && s_cfg.nrl_rx_enabled;
     unlockCfg();
     AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_APRS, rx);
@@ -1970,6 +2034,87 @@ void applyRouteState()
     // keep this route disabled to avoid duplicate packets and resampling.
     AudioRouter_SetRoute(AUDIO_SRC_APRS, AUDIO_SINK_NRL_UPLINK, false);
     AudioRouter_SetRoute(AUDIO_SRC_NRL_DOWNLINK, AUDIO_SINK_APRS, nrl_rx);
+}
+
+void modemPtt(bool on)
+{
+    if (on) {
+        s_afsk_armed = false;
+        const bool want_rf = (s_active_afsk_targets & APRS_TX_TARGET_RF) != 0u;
+        const bool want_nrl = (s_active_afsk_targets & APRS_TX_TARGET_NRL) != 0u;
+        ESP_LOGI(TAG, "PTT on (rf=%d nrl=%d)", want_rf ? 1 : 0, want_nrl ? 1 : 0);
+        if (want_rf) {
+#if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+            if (!ES8311_IsReady() || !AUDIO_IsPassthroughRunning()) {
+                (void)ES8311_SetReceiveMode();
+            }
+#endif
+            s_aprs_rf_ptt_held = true;
+            s_aprs_ptt_release_at_ms = 0u;
+            AudioRouter_SetRoute(AUDIO_SRC_APRS, AUDIO_SINK_SPEAKER, true);
+            // Key hardware radio PTT (PTT1/PTT2 on BH4TDV/2900W, SR110U on
+            // BH4TDV_RF) and assert STATUS_IO_IsPttActive() so Software VOX
+            // is suppressed and AFSK audio cannot leak back to NRL uplink.
+            STATUS_IO_SetAprsPttActive(true);
+        }
+        // Exclusive NRL uplink while the AFSK frame is on air: the modem audio
+        // must be the only producer in the G.711/Opus accumulator, so the mic
+        // (and BT headset mic) routes are parked for the duration.
+        if (want_nrl && !FMO_IsTransmitSelected()) {
+            s_aprs_nrl_mic_parked = true;
+            AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, false);
+            AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, false);
+        }
+    } else {
+        ESP_LOGI(TAG, "PTT off");
+        if (s_aprs_nrl_mic_parked) {
+            s_aprs_nrl_mic_parked = false;
+            if (!FMO_IsTransmitSelected()) {
+                AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, true);
+                AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, true);
+            }
+        }
+        if (s_aprs_rf_ptt_held) {
+            // Keep hardware PTT asserted briefly after the modulator stops so
+            // the final PCM chunks draining through output_queue + I2S DMA are
+            // transmitted completely before the radio unkeys.
+            const uint32_t release_at = nowMs() + kAprsPttTailHoldMs;
+            s_aprs_ptt_release_at_ms = (release_at != 0u) ? release_at : 1u;
+        }
+    }
+}
+
+void afskQueuePoll()
+{
+    if (s_aprs_ptt_release_at_ms != 0u && !ModemIsTransmitting() && !s_afsk_armed) {
+        if (static_cast<int32_t>(nowMs() - s_aprs_ptt_release_at_ms) >= 0) {
+            s_aprs_ptt_release_at_ms = 0u;
+            if (s_aprs_rf_ptt_held) {
+                s_aprs_rf_ptt_held = false;
+                STATUS_IO_SetAprsPttActive(false);
+                applyRouteState();
+                ESP_LOGI(TAG, "RF PTT released");
+            }
+        }
+    }
+    if (!s_afsk_armed && !ModemIsTransmitting() && !s_aprs_rf_ptt_held &&
+        s_afsk_q_count > 0u) {
+        const AfskTxItem &item = s_afsk_queue[s_afsk_q_head];
+        uint8_t raw_copy[AX25_FRAME_MAX_SIZE];
+        const uint16_t size = item.size;
+        const uint8_t targets = item.targets;
+        memcpy(raw_copy, item.raw, size);
+        s_afsk_q_head = (s_afsk_q_head + 1u) % kAfskQueueLen;
+        --s_afsk_q_count;
+
+        s_active_afsk_targets = targets;
+        if (Ax25WriteTxFrame(raw_copy, size) != nullptr) {
+            Ax25TransmitBuffer();
+            s_afsk_armed = true;
+        } else {
+            s_active_afsk_targets = 0u;
+        }
+    }
 }
 
 void aprsTask(void *)
@@ -1990,6 +2135,28 @@ void aprsTask(void *)
             if (s_is_socket >= 0) {
                 isDisconnect();
             }
+            s_afsk_q_head = 0u;
+            s_afsk_q_tail = 0u;
+            s_afsk_q_count = 0u;
+            s_afsk_armed = false;
+            s_active_afsk_targets = 0u;
+            s_aprs_ptt_release_at_ms = 0u;
+            if (s_aprs_rf_ptt_held) {
+                s_aprs_rf_ptt_held = false;
+                STATUS_IO_SetAprsPttActive(false);
+            }
+            if (s_aprs_nrl_mic_parked) {
+                s_aprs_nrl_mic_parked = false;
+                if (!FMO_IsTransmitSelected()) {
+                    AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, true);
+                    AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, true);
+                }
+            }
+            if (s_tx_focus_held) {
+                AudioFocus_NotifyVoiceEnd();
+                s_tx_focus_held = false;
+            }
+            s_tx_pumping = false;
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
@@ -2080,11 +2247,21 @@ void aprsTask(void *)
             }
         }
 
-        Ax25TransmitCheck();
-        if (s_msg_pending) {
-            s_msg_pending = false;
-            sendMessage();
+        if (s_manual_beacon_pending) {
+            const uint8_t mask = s_manual_beacon_mask;
+            s_manual_beacon_mask = 0u;
+            s_manual_beacon_pending = false;
+            (void)sendBeacon(mask);
         }
+
+        if (s_msg_pending) {
+            const uint8_t msg_mask = s_msg_target_mask;
+            s_msg_target_mask = APRS_TX_TARGET_AUTO;
+            s_msg_pending = false;
+            sendMessage(msg_mask);
+        }
+        afskQueuePoll();
+        Ax25TransmitCheck();
         if (s_raw_pending) {
             NRL_PSRAM_BSS static char line_copy[kRawLineMax + 1u];
             bool have_line = false;
@@ -2491,7 +2668,7 @@ extern "C" void APRS_SERVICE_GetConfig(AprsConfig *out)
     unlockCfg();
 }
 
-extern "C" bool APRS_SERVICE_SendBeaconNow(void)
+extern "C" bool APRS_SERVICE_SendBeaconTo(uint8_t target_mask)
 {
     if (s_task == nullptr || !s_cfg.enabled) {
         return false;
@@ -2502,13 +2679,32 @@ extern "C" bool APRS_SERVICE_SendBeaconNow(void)
     if (!can_beacon) {
         return false;
     }
-    s_last_beacon_ms = 0;
+    if (target_mask == APRS_TX_TARGET_AUTO) {
+        s_last_beacon_ms = 0;
+        return true;
+    }
+    if ((target_mask & (APRS_TX_TARGET_IS | APRS_TX_TARGET_RF | APRS_TX_TARGET_NRL)) == 0u) {
+        return false;
+    }
+    if (target_mask == APRS_TX_TARGET_IS && !APRS_SERVICE_IsNetConnected()) {
+        return false;
+    }
+    s_manual_beacon_mask |= target_mask;
+    s_manual_beacon_pending = true;
     return true;
 }
 
-extern "C" bool APRS_SERVICE_SendMessage(const char *dest, const char *text)
+extern "C" bool APRS_SERVICE_SendBeaconNow(void)
+{
+    return APRS_SERVICE_SendBeaconTo(APRS_TX_TARGET_AUTO);
+}
+
+extern "C" bool APRS_SERVICE_SendMessageTo(const char *dest, const char *text, uint8_t target_mask)
 {
     if (s_task == nullptr || !s_cfg.enabled || dest == nullptr || text == nullptr) {
+        return false;
+    }
+    if (target_mask == APRS_TX_TARGET_IS && !APRS_SERVICE_IsNetConnected()) {
         return false;
     }
     // Addressee: A-Z 0-9 '-' only, at most 9 characters (callsign plus SSID).
@@ -2541,8 +2737,14 @@ extern "C" bool APRS_SERVICE_SendMessage(const char *dest, const char *text)
     upper[dest_len] = '\0';
     snprintf(s_msg_dest, sizeof(s_msg_dest), "%s", upper);
     copyUtf8Text(s_msg_text, sizeof(s_msg_text), text, text_len);
+    s_msg_target_mask = target_mask;
     s_msg_pending = true;
     return true;
+}
+
+extern "C" bool APRS_SERVICE_SendMessage(const char *dest, const char *text)
+{
+    return APRS_SERVICE_SendMessageTo(dest, text, APRS_TX_TARGET_AUTO);
 }
 
 extern "C" bool APRS_SERVICE_GetOwnPosition(double *lat, double *lon, double *alt_m)

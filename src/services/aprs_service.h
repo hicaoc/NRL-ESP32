@@ -30,6 +30,13 @@ extern "C" {
 
 #define APRS_COMMENT_MAX_BYTES 219u
 
+// Explicit TX destination bitmask for manual beacons and messages.
+// APRS_TX_TARGET_AUTO (0) follows the configured net/rf_tx/nrl_tx switches.
+#define APRS_TX_TARGET_AUTO 0u
+#define APRS_TX_TARGET_IS   (1u << 0)
+#define APRS_TX_TARGET_RF   (1u << 1)
+#define APRS_TX_TARGET_NRL  (1u << 2)
+
 // Gateway forwarding directions between the three APRS channels:
 // RF (radio mic/speaker AFSK), NRL (network voice AFSK) and APRS-IS (TCP).
 // A decoded packet is relayed from its origin channel to every enabled
@@ -164,8 +171,10 @@ bool APRS_SERVICE_SetPath(const char *path);
 bool APRS_SERVICE_SetComment(const char *comment);
 void APRS_SERVICE_GetConfig(AprsConfig *out);
 
-// Queue a beacon immediately (both directions as enabled).
+// Queue a beacon immediately (all directions currently enabled by switches).
 bool APRS_SERVICE_SendBeaconNow(void);
+// Queue a one-shot beacon to explicit destination(s) (APRS_TX_TARGET_*).
+bool APRS_SERVICE_SendBeaconTo(uint8_t target_mask);
 
 // Queue a manual APRS text message (":DEST     :text{seq" frame). `dest` is
 // the addressee callsign (A-Z 0-9 '-', max 9 chars, case-insensitive),
@@ -174,6 +183,8 @@ bool APRS_SERVICE_SendBeaconNow(void);
 // (speaker RF and/or NRL uplink). Returns false on bad input or when the
 // service is off; the actual transmission happens on the APRS task.
 bool APRS_SERVICE_SendMessage(const char *dest, const char *text);
+// Same as APRS_SERVICE_SendMessage(), targeting explicit destination(s).
+bool APRS_SERVICE_SendMessageTo(const char *dest, const char *text, uint8_t target_mask);
 
 // Own current position: GPS fix when fresh, else the configured default.
 // Returns true when the position came from a live GPS fix.

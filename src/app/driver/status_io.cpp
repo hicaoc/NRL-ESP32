@@ -175,6 +175,7 @@ constexpr unsigned long kDefaultPttTimeoutMs = 300000UL;
 bool s_net_audio_active = false;
 bool s_nrl_audio_active = false;
 bool s_fmo_audio_active = false;
+bool s_aprs_audio_active = false;
 unsigned long s_last_heartbeat_rx_ms = 0UL;
 #if NRL_BOARD == NRL_BOARD_S31_KORVO
 bool s_ws2812_ready = false;
@@ -925,7 +926,7 @@ extern "C" void STATUS_IO_SetPttActive(const bool active)
 {
     // On Gezipai, "PTT active" means inbound network voice is being played out.
     s_nrl_audio_active = active;
-    s_net_audio_active = s_nrl_audio_active || s_fmo_audio_active;
+    s_net_audio_active = s_nrl_audio_active || s_fmo_audio_active || s_aprs_audio_active;
 #if NRL_BOARD == NRL_BOARD_BH4TDV_RF
     (void)BH4TDV_RF_IO_SetRadioPtt(s_net_audio_active);
 #endif
@@ -940,7 +941,22 @@ extern "C" void STATUS_IO_SetPttActive(const bool active)
 extern "C" void STATUS_IO_SetFmoPttActive(const bool active)
 {
     s_fmo_audio_active = active;
-    s_net_audio_active = s_nrl_audio_active || s_fmo_audio_active;
+    s_net_audio_active = s_nrl_audio_active || s_fmo_audio_active || s_aprs_audio_active;
+#if NRL_BOARD == NRL_BOARD_BH4TDV_RF
+    (void)BH4TDV_RF_IO_SetRadioPtt(s_net_audio_active);
+#endif
+#if defined(NRL_PIN_PTT_OUT) && NRL_PIN_PTT_OUT >= 0
+    writeRadioPtt(s_net_audio_active);
+#endif
+    if (!ledSelftestActive(nrl_millis_now())) {
+        writeLed(NRL_PIN_LED_AUDIO, s_net_audio_active);
+    }
+}
+
+extern "C" void STATUS_IO_SetAprsPttActive(const bool active)
+{
+    s_aprs_audio_active = active;
+    s_net_audio_active = s_nrl_audio_active || s_fmo_audio_active || s_aprs_audio_active;
 #if NRL_BOARD == NRL_BOARD_BH4TDV_RF
     (void)BH4TDV_RF_IO_SetRadioPtt(s_net_audio_active);
 #endif
@@ -1138,8 +1154,9 @@ namespace {
 bool s_ptt_active = false;
 bool s_nrl_ptt_active = false;
 bool s_fmo_ptt_active = false;
+bool s_aprs_ptt_active = false;
 bool s_soft_ptt_active = false;
-// Loopback self-test is a fourth, independent PTT source: while the LOOP
+// Loopback self-test is an independent PTT source: while the LOOP
 // button is held the radio is keyed so the looped mic audio is transmitted.
 bool s_loop_ptt_active = false;
 unsigned long s_last_heartbeat_rx_ms = 0UL;
@@ -1220,7 +1237,7 @@ static void pollLoopTestButton(const unsigned long now)
     // DAC into the radio's mic input, so holding PTT turns it into an
     // end-to-end self-test. The PTT LED follows the same combined state.
     s_loop_ptt_active = pressed;
-    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
+    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_aprs_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
     if (s_ptt_active != combined) {
         ESP_LOGI(TAG, "ptt_out=%u (loop=%u)", combined ? 1u : 0u, pressed ? 1u : 0u);
     }
@@ -1295,7 +1312,7 @@ extern "C" void STATUS_IO_Init(void)
 extern "C" void STATUS_IO_SetPttActive(const bool active)
 {
     s_nrl_ptt_active = active;
-    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
+    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_aprs_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
     if (s_ptt_active != combined) {
         ESP_LOGI(TAG, "ptt_out=%u", combined ? 1u : 0u);
     }
@@ -1309,9 +1326,24 @@ extern "C" void STATUS_IO_SetPttActive(const bool active)
 extern "C" void STATUS_IO_SetFmoPttActive(const bool active)
 {
     s_fmo_ptt_active = active;
-    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
+    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_aprs_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
     if (s_ptt_active != combined) {
         ESP_LOGI(TAG, "ptt_out=%u (FMO=%u)", combined ? 1u : 0u,
+                 active ? 1u : 0u);
+    }
+    s_ptt_active = combined;
+    writeRadioPtt(combined);
+    if (!ledSelftestActive(nrl_millis_now())) {
+        writeLed(NRL_PIN_STATUS_PTT_LED, combined);
+    }
+}
+
+extern "C" void STATUS_IO_SetAprsPttActive(const bool active)
+{
+    s_aprs_ptt_active = active;
+    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_aprs_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
+    if (s_ptt_active != combined) {
+        ESP_LOGI(TAG, "ptt_out=%u (APRS=%u)", combined ? 1u : 0u,
                  active ? 1u : 0u);
     }
     s_ptt_active = combined;
@@ -1324,7 +1356,7 @@ extern "C" void STATUS_IO_SetFmoPttActive(const bool active)
 extern "C" void STATUS_IO_SetSoftPtt(const bool held)
 {
     s_soft_ptt_active = held;
-    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
+    const bool combined = s_nrl_ptt_active || s_fmo_ptt_active || s_aprs_ptt_active || s_soft_ptt_active || s_loop_ptt_active;
     if (s_ptt_active != combined) {
         ESP_LOGI(TAG, "ptt_out=%u (soft=%u)", combined ? 1u : 0u,
                  held ? 1u : 0u);

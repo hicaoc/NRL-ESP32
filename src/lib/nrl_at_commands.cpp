@@ -463,6 +463,7 @@ static bool appendSupportedAtList(uint8_t *payload,
     appendKeyValueLineIfFits(payload, capacity, used, "APRS_PATH", aprs.path);
     appendKeyValueLineIfFits(payload, capacity, used, "READ", "123");
     appendKeyValueLineIfFits(payload, capacity, used, "REBOOT", "1");
+    appendKeyValueLineIfFits(payload, capacity, used, "FACTORY_RESET", "1");
     return true;
 }
 
@@ -1160,6 +1161,29 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             return;
         }
         appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "REBOOT", "OK");
+        result->reboot = true;
+        return;
+    }
+
+    // Factory reset is serial/local-only: remote NRL UDP AT packets must never
+    // be able to wipe a device's Wi-Fi and configuration.
+    if (stringEqualsIgnoreCase(command.command, "FACTORY_RESET")) {
+        if (source != NRL_AT_SOURCE_SERIAL) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "FACTORY_RESET");
+            return;
+        }
+        if (is_query) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "FACTORY_RESET", "1");
+            return;
+        }
+        if (!stringEqualsIgnoreCase(command.value, "1") &&
+            !stringEqualsIgnoreCase(command.value, "ON") &&
+            !stringEqualsIgnoreCase(command.value, "YES")) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "ERR", "FACTORY_RESET");
+            return;
+        }
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size, "FACTORY_RESET", "OK");
+        result->factory_reset = true;
         result->reboot = true;
         return;
     }
