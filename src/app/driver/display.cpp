@@ -251,7 +251,10 @@ constexpr int kHeight = NRL_DISPLAY_HEIGHT;
 #endif
 
 // LVGL partial render buffer height, in scan lines.
-constexpr int kBufLines = 60;
+// Keep SPI panels (Gezipai ST7789, BI4UMD/BH4TDV-RF ILI9341) compact enough
+// to live in internal DMA SRAM so SPI3 GDMA never reads PSRAM across MSPI
+// Flash cache disables (which can stall SPI3 DMA and hang spi_device_get_trans_result).
+constexpr int kBufLines = NRL_DISPLAY_BUS_RGB ? 60 : 24;
 
 // ---- Tech-style palette (0xRRGGBB) ----
 constexpr uint32_t kColorBg       = 0x070B11;  // near-black screen background
@@ -785,13 +788,10 @@ bool initPanel()
     io_cfg.cs_gpio_num = static_cast<gpio_num_t>(NRL_PIN_DISPLAY_CS);
     io_cfg.dc_gpio_num = static_cast<gpio_num_t>(NRL_PIN_DISPLAY_DC);
     io_cfg.spi_mode = 3;
-    io_cfg.pclk_hz = 80 * 1000 * 1000;
+    io_cfg.pclk_hz = 40 * 1000 * 1000;
     io_cfg.trans_queue_depth = 10;
     io_cfg.lcd_cmd_bits = 8;
     io_cfg.lcd_param_bits = 8;
-    // The LVGL render buffer lives in PSRAM: DMA straight from it instead of
-    // bounce-copying every flush through an internal temporary buffer.
-    io_cfg.flags.psram_dma_direct = 1;
     if (esp_lcd_new_panel_io_spi(SPI3_HOST, &io_cfg, &s_panel_io) != ESP_OK) {
         ESP_LOGI(TAG,"[LCD] panel IO init failed");
         return false;
@@ -885,17 +885,20 @@ bool initLvgl()
 {
     lv_init();
 
-    const size_t buf_bytes = static_cast<size_t>(kWidth) * kBufLines * 2u;
+    size_t buf_bytes = static_cast<size_t>(kWidth) * kBufLines * 2u;
 #if NRL_DISPLAY_BUS_RGB
     s_draw_buf = s_rgb_draw_buffer;
 #else
-    // The SPI panel streams through GDMA, which can source PSRAM on the S3:
-    // keep the ~29 KB render buffer out of the scarce internal heap, and
-    // fall back to internal DMA RAM only if the external alloc fails.
-    s_draw_buf = static_cast<uint8_t *>(heap_caps_aligned_alloc(
-        64, buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_SPIRAM));
+    // Keep the SPI LCD render buffer strictly in internal DMA SRAM (11.5 KB for
+    // 240x24). Sourcing SPI3 GDMA directly from PSRAM on ESP32-S3 risks a GDMA
+    // stall whenever SPI1 Flash writes (LittleFS / NVS) disable the MSPI cache,
+    // which would hang esp_lcd_panel_io_spi in spi_device_get_trans_result().
+    s_draw_buf = static_cast<uint8_t *>(
+        heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
     if (s_draw_buf == nullptr) {
-        s_draw_buf = static_cast<uint8_t *>(heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA));
+        buf_bytes /= 2u;
+        s_draw_buf = static_cast<uint8_t *>(
+            heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
     }
 #endif
     if (s_draw_buf == nullptr) {

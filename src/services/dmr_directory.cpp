@@ -10,6 +10,7 @@
 #include <esp_http_client.h>
 #include <esp_log.h>
 #include <esp_memory_utils.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/semphr.h>
@@ -61,6 +62,18 @@ struct __attribute__((packed)) DmrCacheHeader {
 NRL_PSRAM_BSS DmrDirEntry s_lru[kLruCapacity];
 size_t s_lru_count = 0u;
 bool s_cache_dirty = false;
+uint32_t s_cache_dirty_hits = 0u;
+uint32_t s_last_cache_dirty_ms = 0u;
+uint32_t s_last_cache_save_ms = 0u;
+
+constexpr uint32_t kCacheSaveIdleMs = 15000u;     // wait 15 s after last new hit
+constexpr uint32_t kCacheSaveIntervalMs = 300000u; // or at most every 5 min
+constexpr uint32_t kCacheSaveBatchHits = 16u;
+
+inline uint32_t nowMsDir()
+{
+    return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+}
 
 uint32_t s_miss_ids[kMissCapacity] = {};
 size_t s_miss_head = 0u;
@@ -178,11 +191,20 @@ void saveCacheLocked()
     if (fp == nullptr) return;
     DmrCacheHeader hdr = {kCacheMagic, static_cast<uint32_t>(s_lru_count)};
     (void)fwrite(&hdr, 1u, sizeof(hdr), fp);
-    if (s_lru_count > 0u) {
-        (void)fwrite(s_lru, sizeof(DmrDirEntry), s_lru_count, fp);
+    // Stage writes through internal DRAM so LittleFS never reads PSRAM while
+    // SPI Flash writes disable the MSPI cache.
+    DmrDirEntry stage[32];
+    size_t written = 0u;
+    while (written < s_lru_count) {
+        const size_t chunk = (s_lru_count - written > 32u) ? 32u : (s_lru_count - written);
+        memcpy(stage, &s_lru[written], chunk * sizeof(DmrDirEntry));
+        (void)fwrite(stage, sizeof(DmrDirEntry), chunk, fp);
+        written += chunk;
     }
     fclose(fp);
     s_cache_dirty = false;
+    s_cache_dirty_hits = 0u;
+    s_last_cache_save_ms = nowMsDir();
 }
 
 bool lruLookupLocked(const uint32_t id, char *out, const size_t out_size)
@@ -357,8 +379,31 @@ void apiLookupWorker(void *)
         unlockDir();
 
         if (next_id == 0u) {
+            // Flush dirty PSRAM LRU cache to LittleFS in batches once idle,
+            // avoiding Flash erase/write stalls on every individual API hit.
+            bool should_flush = false;
+            const uint32_t now = nowMsDir();
+            lockDir();
+            if (s_cache_dirty && !s_updating.load(std::memory_order_relaxed)) {
+                const uint32_t idle_ms = now - s_last_cache_dirty_ms;
+                const uint32_t since_save_ms = now - s_last_cache_save_ms;
+                if (idle_ms >= kCacheSaveIdleMs &&
+                    (s_cache_dirty_hits >= kCacheSaveBatchHits ||
+                     s_last_cache_save_ms == 0u ||
+                     since_save_ms >= kCacheSaveIntervalMs)) {
+                    should_flush = true;
+                }
+            }
+            if (should_flush) {
+                saveCacheLocked();
+            }
+            unlockDir();
+            if (should_flush) {
+                ESP_LOGI(TAG, "saved DMR LRU cache (%u entries)",
+                         static_cast<unsigned>(s_lru_count));
+            }
             if (s_api_wake != nullptr) {
-                (void)xSemaphoreTake(s_api_wake, pdMS_TO_TICKS(500));
+                (void)xSemaphoreTake(s_api_wake, pdMS_TO_TICKS(1000));
             } else {
                 vTaskDelay(pdMS_TO_TICKS(100));
             }
@@ -390,7 +435,8 @@ void apiLookupWorker(void *)
         if (fetchCallsignOnline(next_id, cs, sizeof(cs))) {
             lockDir();
             lruInsertLocked(next_id, cs);
-            saveCacheLocked();
+            ++s_cache_dirty_hits;
+            s_last_cache_dirty_ms = nowMsDir();
             unlockDir();
             ESP_LOGI(TAG, "API hit: %lu -> %s", static_cast<unsigned long>(next_id), cs);
             CONFIG_NOTIFY_Bump();
