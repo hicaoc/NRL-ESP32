@@ -48,6 +48,11 @@ typedef struct {
 } FmoLinkStatus;
 
 bool FMO_Init(void);
+// Runtime mode gate controlled by COMM_MODE: when false (NRL or DMR mode
+// active), FMO disconnects its MQTT link and drops audio routes without
+// erasing the user's saved FMO server configuration.
+void FMO_SetRuntimeActive(bool active);
+bool FMO_IsRuntimeActive(void);
 void FMO_GetConfig(FmoConfig *config);
 bool FMO_SetConfig(const FmoConfig *config, bool persist);
 void FMO_GetLinkStatus(FmoLinkStatus *status);

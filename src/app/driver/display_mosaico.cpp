@@ -22,6 +22,10 @@
 #include "../../lib/nrl_net_compat.h"
 #include "../../lib/nrl_version.h"
 #include "../../lib/wifi_config_portal.h"
+#include "../../services/comm_mode.h"
+#include "../../services/dmr_service.h"
+#include "../../services/fmo_cert_store.h"
+#include "../../services/fmo_service.h"
 #include "../../services/music_player.h"
 #include "../../services/signaling_service.h"
 #include "../../services/time_sync_service.h"
@@ -72,6 +76,7 @@ constexpr uint32_t kColorBg       = 0x000000;  // pure black
 constexpr uint32_t kColorCard     = 0x12151B;  // rounded card fill
 constexpr uint32_t kColorBorder   = 0x232A35;
 constexpr uint32_t kColorAccent   = 0x22D3EE;  // electric cyan (primary)
+constexpr uint32_t kColorDmr      = 0x10B981;  // emerald (DMR mode)
 constexpr uint32_t kColorViolet   = 0xA78BFA;  // secondary
 constexpr uint32_t kColorText     = 0xF2F6FA;
 constexpr uint32_t kColorSub      = 0x8A97A8;
@@ -722,6 +727,9 @@ lv_obj_t *s_home_rx_codec = nullptr;
 lv_obj_t *s_home_ptt_hint = nullptr;
 lv_obj_t *s_home_net_server = nullptr;
 lv_obj_t *s_home_net_ip = nullptr;
+lv_obj_t *s_home_mode_btns[3] = {};
+lv_obj_t *s_home_mode_lbls[3] = {};
+uint8_t s_home_mode_shown = 0xFFu;
 bool s_home_rx_shown = false;
 char s_shown_home_sig[48] = {};
 
@@ -860,6 +868,29 @@ lv_obj_t *cardCaption(lv_obj_t *card, const char *text)
 
 void formatCallsign(char *out, size_t out_size)
 {
+    const CommMode cm = COMM_MODE_Get();
+    if (cm == COMM_MODE_DMR) {
+        DmrConfig dmr_cfg = {};
+        DMR_GetConfig(&dmr_cfg);
+        if (dmr_cfg.callsign[0] != '\0') {
+            snprintf(out, out_size, "%.15s", dmr_cfg.callsign);
+        } else if (dmr_cfg.dmr_id != 0u) {
+            snprintf(out, out_size, "ID %lu",
+                     static_cast<unsigned long>(dmr_cfg.dmr_id));
+        } else {
+            snprintf(out, out_size, "DMR");
+        }
+        return;
+    }
+    if (cm == COMM_MODE_FMO) {
+        FmoIdentityStatus fmo_id = {};
+        if (FMO_CERT_GetStatus(&fmo_id) == ESP_OK && fmo_id.callsign[0] != '\0') {
+            snprintf(out, out_size, "%.15s", fmo_id.callsign);
+        } else {
+            snprintf(out, out_size, "FMO");
+        }
+        return;
+    }
     const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
     if (cfg == nullptr || cfg->callsign[0] == '\0') {
         snprintf(out, out_size, "----------");
@@ -1208,6 +1239,11 @@ void buildPage()
     s_home_ptt_hint = nullptr;
     s_home_net_server = nullptr;
     s_home_net_ip = nullptr;
+    for (int i = 0; i < 3; ++i) {
+        s_home_mode_btns[i] = nullptr;
+        s_home_mode_lbls[i] = nullptr;
+    }
+    s_home_mode_shown = 0xFFu;
     // The hero labels are recreated with placeholder text; their
     // change-detection caches must be cleared too, otherwise setLabel()
     // sees "unchanged" and the placeholder stays until the text next
@@ -1274,6 +1310,8 @@ void switchTab(int index)
         if (s_ptt_tx_visual) {
             // Leaving the Home page mid-transmission releases the soft key.
             STATUS_IO_SetSoftPtt(false);
+            DMR_SetPtt(false);
+            FMO_SetPtt(false);
             s_ptt_tx_visual = false;
         }
     }
@@ -1303,17 +1341,51 @@ void setHeroPtt(bool tx)
     }
 }
 
+void updateModePills(const CommMode mode)
+{
+    static constexpr CommMode kModes[3] = {COMM_MODE_NRL, COMM_MODE_DMR, COMM_MODE_FMO};
+    static constexpr uint32_t kColors[3] = {kColorAccent, kColorDmr, kColorWarn};
+    s_home_mode_shown = static_cast<uint8_t>(mode);
+    for (int i = 0; i < 3; ++i) {
+        if (s_home_mode_btns[i] == nullptr) continue;
+        const bool sel = (mode == kModes[i]);
+        lv_obj_set_style_border_color(s_home_mode_btns[i],
+                                      lv_color_hex(sel ? kColors[i] : kColorBorder), 0);
+        lv_obj_set_style_border_width(s_home_mode_btns[i], sel ? 2 : 1, 0);
+        lv_obj_set_style_bg_color(s_home_mode_btns[i],
+                                  lv_color_hex(sel ? kColorTabOnBg : kColorCard), 0);
+        if (s_home_mode_lbls[i] != nullptr) {
+            lv_obj_set_style_text_color(s_home_mode_lbls[i],
+                                        lv_color_hex(sel ? kColors[i] : kColorSub), 0);
+        }
+    }
+}
+
+void modePillEvent(lv_event_t *event)
+{
+    const CommMode mode = static_cast<CommMode>(
+        reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+    (void)COMM_MODE_Set(mode, true);
+    STATUS_IO_Vibrate(15);
+    updateModePills(mode);
+}
+
 void pttEvent(lv_event_t *event)
 {
+    const CommMode mode = COMM_MODE_Get();
     switch (lv_event_get_code(event)) {
         case LV_EVENT_PRESSED:
-            STATUS_IO_SetSoftPtt(true);
+            if (mode == COMM_MODE_DMR) DMR_SetPtt(true);
+            else if (mode == COMM_MODE_FMO) FMO_SetPtt(true);
+            else STATUS_IO_SetSoftPtt(true);
             STATUS_IO_Vibrate(30);
             setHeroPtt(true);
             break;
         case LV_EVENT_RELEASED:
         case LV_EVENT_PRESS_LOST:
             STATUS_IO_SetSoftPtt(false);
+            DMR_SetPtt(false);
+            FMO_SetPtt(false);
             setHeroPtt(false);
             break;
         default:
@@ -1323,11 +1395,33 @@ void pttEvent(lv_event_t *event)
 
 void buildHomePage()
 {
+    // Top 3-pill Comm Mode Switcher: NRL | DMR | FMO (mutually exclusive).
+    static constexpr CommMode kModes[3] = {COMM_MODE_NRL, COMM_MODE_DMR, COMM_MODE_FMO};
+    static constexpr const char *kNames[3] = {"NRL", "DMR", "FMO"};
+    const int pill_w = (kWidth - 2 * kMargin - 16) / 3; // 144 px each
+    for (int i = 0; i < 3; ++i) {
+        lv_obj_t *pill = lv_button_create(s_content);
+        lv_obj_set_pos(pill, kMargin + i * (pill_w + 8), 4);
+        lv_obj_set_size(pill, pill_w, 42);
+        lv_obj_set_style_radius(pill, 12, 0);
+        lv_obj_set_style_bg_color(pill, lv_color_hex(kColorCard), 0);
+        lv_obj_set_style_border_color(pill, lv_color_hex(kColorBorder), 0);
+        lv_obj_set_style_border_width(pill, 1, 0);
+        lv_obj_set_style_pad_all(pill, 0, 0);
+        lv_obj_add_event_cb(pill, modePillEvent, LV_EVENT_CLICKED,
+                            reinterpret_cast<void *>(static_cast<intptr_t>(kModes[i])));
+        lv_obj_t *lbl = makeLabel(pill, kNames[i], &lv_font_montserrat_20, kColorSub);
+        lv_obj_center(lbl);
+        s_home_mode_btns[i] = pill;
+        s_home_mode_lbls[i] = lbl;
+    }
+    updateModePills(COMM_MODE_Get());
+
     // The hero card IS the PTT button: press-and-hold anywhere on it to
-    // transmit. Bigger card, bigger targets.
+    // transmit on the currently selected mode (NRL / DMR / FMO).
     lv_obj_t *hero = lv_button_create(s_content);
-    lv_obj_set_pos(hero, kMargin, 8);
-    lv_obj_set_size(hero, kWidth - 2 * kMargin, 268);
+    lv_obj_set_pos(hero, kMargin, 54);
+    lv_obj_set_size(hero, kWidth - 2 * kMargin, 222);
     lv_obj_set_style_bg_color(hero, lv_color_hex(kColorCard), 0);
     lv_obj_set_style_bg_color(hero, lv_color_hex(kColorBtnPress), LV_STATE_PRESSED);
     lv_obj_set_style_border_color(hero, lv_color_hex(kColorBorder), 0);
@@ -1346,23 +1440,22 @@ void buildHomePage()
     lv_obj_set_width(s_home_clock, kWidth - 2 * kMargin - 24);
     lv_obj_set_style_text_align(s_home_clock, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(s_home_clock, LV_LABEL_LONG_DOT);
-    lv_obj_align(s_home_clock, LV_ALIGN_CENTER, 0, -64);
+    lv_obj_align(s_home_clock, LV_ALIGN_CENTER, 0, -50);
 
     s_home_date = makeLabel(hero, "", &lv_font_montserrat_20, kColorSub);
-    lv_obj_align(s_home_date, LV_ALIGN_CENTER, 0, -6);
+    lv_obj_align(s_home_date, LV_ALIGN_CENTER, 0, 2);
 
     s_home_callsign = makeLabel(hero, "----------", &lv_font_montserrat_28, kColorAccent);
-    lv_obj_align(s_home_callsign, LV_ALIGN_CENTER, 0, 36);
+    lv_obj_align(s_home_callsign, LV_ALIGN_CENTER, 0, 40);
 
-    // RX codec tag ("OPUS"/"G.711"), top-right of the hero; only visible
-    // while a caller is on air.
+    // RX codec tag ("OPUS"/"G.711"/"AMBE"), top-right of the hero.
     s_home_rx_codec = makeLabel(hero, "", &lv_font_montserrat_14, kColorAccent);
     lv_obj_align(s_home_rx_codec, LV_ALIGN_TOP_RIGHT, 0, 0);
 
     // Bottom of the hero: PTT affordance / TX state.
     s_home_ptt_hint = makeLabel(hero, "", &lv_font_montserrat_16, kColorSub);
     lv_obj_set_style_text_align(s_home_ptt_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_home_ptt_hint, LV_ALIGN_CENTER, 0, 104);
+    lv_obj_align(s_home_ptt_hint, LV_ALIGN_CENTER, 0, 84);
 
     // Merged net card at the bottom: NRL server address | this device's IP.
     lv_obj_t *net = makeCard(s_content, kMargin, 284, kWidth - 2 * kMargin, 68, 10);
@@ -1397,30 +1490,78 @@ void refreshHomePage()
     struct tm tm_now = {};
     formatClock(text, sizeof(text), &tm_now);  // fills tm_now for the date row
 
-    // Incoming NRL voice takes over the hero: the clock becomes the caller's
-    // "CALL-SSID", the codec tag appears at its top-right, and the local
-    // callsign row carries the decoded signaling (DMR ID / MDC / CTCSS).
-    char remote[16] = {};
-    const bool rx = remoteCaller(remote, sizeof(remote));
+    const CommMode mode = COMM_MODE_Get();
+    if (static_cast<uint8_t>(mode) != s_home_mode_shown) {
+        updateModePills(mode);
+    }
+
+    DmrLinkStatus dmr = {};
+    DmrConfig dmr_cfg = {};
+    FmoLinkStatus fmo = {};
+    if (mode == COMM_MODE_DMR) {
+        DMR_GetLinkStatus(&dmr);
+        DMR_GetConfig(&dmr_cfg);
+    } else if (mode == COMM_MODE_FMO) {
+        FMO_GetLinkStatus(&fmo);
+    }
+
+    char remote[20] = {};
+    const bool nrl_rx = (mode == COMM_MODE_NRL) && remoteCaller(remote, sizeof(remote));
+    const bool dmr_rx = (mode == COMM_MODE_DMR) && dmr.receiving;
+    const bool fmo_rx = (mode == COMM_MODE_FMO) && fmo.receiving && fmo.voice_callsign[0] != '\0';
+    const bool rx = nrl_rx || dmr_rx || fmo_rx;
     if (rx != s_home_rx_shown) {
         s_home_rx_shown = rx;
         s_shown_home_clock[0] = '\0';  // force a text refresh in the new role
         lv_obj_set_style_text_color(s_home_clock,
-                                    lv_color_hex(rx ? kColorGood : kColorText), 0);
+                                    lv_color_hex(rx ? (dmr_rx ? kColorDmr : fmo_rx ? kColorWarn : kColorGood) : kColorText), 0);
         lv_obj_set_style_text_color(s_home_callsign,
                                     lv_color_hex(rx ? kColorSub : kColorAccent), 0);
     }
-    if (rx) {
+    if (dmr_rx) {
+        if (dmr.rx_callsign[0] != '\0') {
+            snprintf(remote, sizeof(remote), "%.15s", dmr.rx_callsign);
+        } else {
+            snprintf(remote, sizeof(remote), "%lu", static_cast<unsigned long>(dmr.rx_src_id));
+        }
+        setLabel(s_home_clock, s_shown_home_clock, sizeof(s_shown_home_clock), remote);
+        lv_label_set_text(s_home_rx_codec, "");
+        char info[sizeof(s_shown_home_sig)];
+        if (dmr.rx_callsign[0] != '\0') {
+            snprintf(info, sizeof(info), "ID %lu | %s%lu TS%u",
+                     static_cast<unsigned long>(dmr.rx_src_id),
+                     dmr.rx_private ? "PC" : "TG",
+                     static_cast<unsigned long>(dmr.rx_dst_id),
+                     static_cast<unsigned>(dmr.rx_slot));
+        } else {
+            snprintf(info, sizeof(info), "DMR %s%lu | TS%u",
+                     dmr.rx_private ? "PC " : "TG ",
+                     static_cast<unsigned long>(dmr.rx_dst_id),
+                     static_cast<unsigned>(dmr.rx_slot));
+        }
+        setLabel(s_home_callsign, s_shown_home_sig, sizeof(s_shown_home_sig), info);
+    } else if (fmo_rx) {
+        setLabel(s_home_clock, s_shown_home_clock, sizeof(s_shown_home_clock), fmo.voice_callsign);
+        lv_label_set_text(s_home_rx_codec, fmo.voice_codec[0] != '\0' ? fmo.voice_codec : "OPUS");
+        setLabel(s_home_callsign, s_shown_home_sig, sizeof(s_shown_home_sig), "FMO VOICE");
+    } else if (nrl_rx) {
         setLabel(s_home_clock, s_shown_home_clock, sizeof(s_shown_home_clock), remote);
         lv_label_set_text(s_home_rx_codec, rxCodecName());
         char info[sizeof(s_shown_home_sig)];
         signalingInfo(info, sizeof(info));
         setLabel(s_home_callsign, s_shown_home_sig, sizeof(s_shown_home_sig), info);
     } else {
-        lv_label_set_text(s_home_rx_codec, "");
+        lv_label_set_text(s_home_rx_codec, mode == COMM_MODE_FMO ? "OPUS" : "");
         setLabel(s_home_clock, s_shown_home_clock, sizeof(s_shown_home_clock), text);
-        char callsign[16];
-        formatCallsign(callsign, sizeof(callsign));
+        char callsign[32];
+        if (mode == COMM_MODE_DMR) {
+            snprintf(callsign, sizeof(callsign), "%s %lu · TS%u",
+                     dmr_cfg.private_call ? "PC" : "TG",
+                     static_cast<unsigned long>(dmr_cfg.tg_id),
+                     static_cast<unsigned>(dmr_cfg.slot));
+        } else {
+            formatCallsign(callsign, sizeof(callsign));
+        }
         setLabel(s_home_callsign, s_shown_home_sig, sizeof(s_shown_home_sig), callsign);
     }
 
@@ -1432,12 +1573,23 @@ void refreshHomePage()
     }
     lv_label_set_text(s_home_date, text);
 
-    const bool linked = STATUS_IO_NrlServerLinked();
-    const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
-    lv_label_set_text(s_home_net_server,
-                      (cfg != nullptr && cfg->server_host[0] != '\0')
-                          ? cfg->server_host
-                          : "--");
+    const bool linked = COMM_MODE_IsLinked();
+    if (mode == COMM_MODE_DMR) {
+        lv_label_set_text(s_home_net_server,
+                          dmr_cfg.host[0] != '\0' ? dmr_cfg.host : "--");
+    } else if (mode == COMM_MODE_FMO) {
+        FmoConfig fcfg = {};
+        FMO_GetConfig(&fcfg);
+        lv_label_set_text(s_home_net_server,
+                          fcfg.server.name[0] != '\0' ? fcfg.server.name
+                          : fcfg.server.host[0] != '\0' ? fcfg.server.host : "--");
+    } else {
+        const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
+        lv_label_set_text(s_home_net_server,
+                          (cfg != nullptr && cfg->server_host[0] != '\0')
+                              ? cfg->server_host
+                              : "--");
+    }
     lv_obj_set_style_text_color(s_home_net_server,
                                 lv_color_hex(linked ? kColorGood : kColorText), 0);
 
@@ -1450,7 +1602,9 @@ void refreshHomePage()
     lv_label_set_text(s_home_net_ip, ip[0] != '\0' ? ip : "--");
 
     // PTT surface (hero card): red border + hint while transmitting.
-    const bool tx = NRLAudioBridge_PttActive();
+    const bool tx = (mode == COMM_MODE_DMR) ? DMR_PttActive()
+                  : (mode == COMM_MODE_FMO) ? FMO_PttActive()
+                  : NRLAudioBridge_PttActive();
     if (tx != s_ptt_tx_visual) {
         setHeroPtt(tx);
     }

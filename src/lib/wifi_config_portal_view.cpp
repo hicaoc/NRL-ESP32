@@ -12,6 +12,7 @@
 #include "../app/driver/serial_port_config.h"
 #include "../services/ai_assistant.h"
 #include "../services/aprs_service.h"
+#include "../services/comm_mode.h"
 #include "../services/espnow_link.h"
 #include "../services/music_player.h"
 #include "../services/nanny.h"
@@ -235,22 +236,26 @@ static std::string buildSidebarNav(const char *active_path)
     static const char kIcoBatt[] = "<rect x=\"1\" y=\"6\" width=\"18\" height=\"12\" rx=\"2\"/><line x1=\"23\" y1=\"13\" x2=\"23\" y2=\"11\"/>";
     static const char kIcoOta[] = "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"17 8 12 3 7 8\"/><line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"15\"/>";
 
-    const bool feat_fmo = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO);
+    const CommMode active_mode = COMM_MODE_Get();
+    const bool mode_nrl = (active_mode == COMM_MODE_NRL);
+    const bool mode_dmr = (active_mode == COMM_MODE_DMR);
+    const bool mode_fmo = (active_mode == COMM_MODE_FMO);
     const bool feat_aprs = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS);
     const bool feat_sig = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING);
     const bool feat_media = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA);
     const bool feat_serial = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL);
 
     std::string html;
-    html.reserve(3400);
+    html.reserve(3600);
     html += "<div class=\"nav-group\">";
     html += sidebarItem("/", "navDashboard", "Overview", kIcoHome, true, active_path);
     html += "</div>";
 
     html += "<div class=\"nav-group\"><div class=\"nav-group-label\" data-i18n=\"navGroupConn\">Connectivity</div>";
     html += sidebarItem("/wifi", "wifiConfig", "WiFi Config", kIcoWifi, true, active_path);
-    html += sidebarItem("/nrl", "nrlConfig", "NRL Config", kIcoNrl, true, active_path);
-    html += sidebarItem("/fmo", "fmoConfig", "FMO Config", kIcoFmo, false, active_path, "fmo", feat_fmo);
+    html += sidebarItem("/nrl", "nrlConfig", "NRL Config", kIcoNrl, true, active_path, "nrl", mode_nrl);
+    html += sidebarItem("/dmr", "dmrConfig", "DMR Config", kIcoRadio, false, active_path, "dmr", mode_dmr);
+    html += sidebarItem("/fmo", "fmoConfig", "FMO Config", kIcoFmo, false, active_path, "fmo", mode_fmo);
     html += "</div>";
 
     html += "<div class=\"nav-group\"><div class=\"nav-group-label\" data-i18n=\"navGroupRadio\">Radio &amp; Audio</div>";
@@ -1058,6 +1063,7 @@ std::string WifiConfigPortalView_BuildAprsSections(void)
     replaceToken(html, "{{APRS_FWD_IS_NRL_CHECKED}}", checkedAttr(cfg.fwd[APRS_FWD_IS_TO_NRL]));
     replaceToken(html, "{{APRS_FWD_RF_NRL_CHECKED}}", checkedAttr(cfg.fwd[APRS_FWD_RF_TO_NRL]));
     replaceToken(html, "{{APRS_FWD_NRL_RF_CHECKED}}", checkedAttr(cfg.fwd[APRS_FWD_NRL_TO_RF]));
+    replaceToken(html, "{{APRS_CALLSIGN}}", htmlEscape(cfg.callsign));
     replaceToken(html, "{{APRS_SERVER_HOST}}", htmlEscape(cfg.server_host));
     replaceToken(html, "{{APRS_SERVER_PORT}}", fromU32(cfg.server_port));
     replaceToken(html, "{{APRS_SSID}}", fromU32(cfg.ssid));
@@ -1144,6 +1150,39 @@ std::string WifiConfigPortalView_BuildHomeCards(void)
       <button type="button" class="secondary btn-small" id="dash-reboot-btn" onclick="systemAction('reboot')" data-i18n="dashReboot">Reboot</button>
       <button type="button" class="secondary danger-outline btn-small" id="dash-factory-reset-btn" onclick="systemAction('factory_reset')" data-i18n="dashFactoryReset">Factory Reset</button>
     </div>
+  </section>)HTML";
+    const CommMode active_mode = COMM_MODE_Get();
+    const bool mode_nrl = (active_mode == COMM_MODE_NRL);
+    const bool mode_dmr = (active_mode == COMM_MODE_DMR);
+    const bool mode_fmo = (active_mode == COMM_MODE_FMO);
+    const bool feat_aprs = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS);
+    const bool feat_sig = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING);
+    const bool feat_media = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA);
+    const bool feat_serial = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL);
+
+    html += R"HTML(
+  <section class="mode-switcher-bar" id="comm-mode-panel">
+    <div class="mode-switcher-head">
+      <strong data-i18n="commModeTitle">Communication Mode</strong>
+      <span class="hint" data-i18n="commModeSub">Select active voice mode (NRL / DMR / FMO mutually exclusive)</span>
+    </div>
+    <div class="mode-cards">
+      <label class="mode-card)HTML";
+    if (mode_nrl) html += " is-active";
+    html += R"HTML(" data-mode-card="nrl"><input type="radio" name="comm_mode" value="nrl" onchange="setCommMode('nrl')" )HTML";
+    html += checkedAttr(mode_nrl);
+    html += R"HTML(><span class="mode-card-body"><strong data-i18n="nrlModeTitle">NRL Mode</strong><span class="hint" data-i18n="featNrlDesc">NRL network voice link (default)</span></span></label>
+      <label class="mode-card)HTML";
+    if (mode_dmr) html += " is-active";
+    html += R"HTML(" data-mode-card="dmr"><input type="radio" name="comm_mode" value="dmr" onchange="setCommMode('dmr')" )HTML";
+    html += checkedAttr(mode_dmr);
+    html += R"HTML(><span class="mode-card-body"><strong data-i18n="dmrModeTitle">DMR Mode</strong><span class="hint" data-i18n="featDmrDesc">BrandMeister / HBlink DMR digital voice</span></span></label>
+      <label class="mode-card)HTML";
+    if (mode_fmo) html += " is-active";
+    html += R"HTML(" data-mode-card="fmo"><input type="radio" name="comm_mode" value="fmo" onchange="setCommMode('fmo')" )HTML";
+    html += checkedAttr(mode_fmo);
+    html += R"HTML(><span class="mode-card-body"><strong data-i18n="fmoModeTitle">FMO Mode</strong><span class="hint" data-i18n="featFmoDesc">FMO-V4 voice link, server discovery and certificates</span></span></label>
+    </div>
   </section>
 
   <section class="dash-grid">
@@ -1153,21 +1192,24 @@ std::string WifiConfigPortalView_BuildHomeCards(void)
       <div class="stat-sub mono" id="dash-wifi-detail">--</div>
       <a class="stat-link" href="/wifi" data-nav="1" data-i18n="dashManageWifi">Manage Wi-Fi &rsaquo;</a>
     </div>
-    <div class="stat-card">
+    <div class="stat-card" id="dash-nrl-card" data-feature="nrl")HTML";
+    if (!mode_nrl) html += " hidden";
+    html += R"HTML(>
       <div class="stat-head"><span class="stat-title" data-i18n="dashNrlTitle">NRL Link</span><span class="pill" id="dash-nrl-pill"><i class="dot"></i><span id="dash-nrl-state">--</span></span></div>
       <div class="stat-main mono" id="dash-nrl-server">--</div>
       <div class="stat-sub mono" id="dash-nrl-detail">--</div>
       <a class="stat-link" href="/nrl" data-nav="1" data-i18n="dashManageNrl">Configure NRL &rsaquo;</a>
-    </div>)HTML";
-    const bool feat_fmo = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO);
-    const bool feat_aprs = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS);
-    const bool feat_sig = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING);
-    const bool feat_media = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA);
-    const bool feat_serial = WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL);
-
-    html += R"HTML(
+    </div>
+    <div class="stat-card" id="dash-dmr-card" data-feature="dmr")HTML";
+    if (!mode_dmr) html += " hidden";
+    html += R"HTML(>
+      <div class="stat-head"><span class="stat-title" data-i18n="dashDmrTitle">DMR Link</span><span class="pill" id="dash-dmr-pill"><i class="dot"></i><span id="dash-dmr-state">--</span></span></div>
+      <div class="stat-main mono" id="dash-dmr-server">--</div>
+      <div class="stat-sub mono" id="dash-dmr-detail">--</div>
+      <a class="stat-link" href="/dmr" data-i18n="dashManageDmr">Open DMR &rsaquo;</a>
+    </div>
     <div class="stat-card" id="dash-fmo-card" data-feature="fmo")HTML";
-    if (!feat_fmo) html += " hidden";
+    if (!mode_fmo) html += " hidden";
     html += R"HTML(>
       <div class="stat-head"><span class="stat-title" data-i18n="dashFmoTitle">FMO-V4 Link</span><span class="pill" id="dash-fmo-pill"><i class="dot"></i><span id="dash-fmo-state">--</span></span></div>
       <div class="stat-main mono" id="dash-fmo-server">--</div>
@@ -1185,12 +1227,9 @@ std::string WifiConfigPortalView_BuildHomeCards(void)
   <section class="panel">
     <div class="section-head">
       <h2 data-i18n="featModulesTitle">Feature Modules</h2>
-      <span class="hint" data-i18n="featModulesHint">Optional modules are off by default; enable only what you use.</span>
+      <span class="hint" data-i18n="featModulesHint">Optional extension modules are off by default; enable only what you use.</span>
     </div>
     <div class="grid">
-      <div class="item-form feat-row"><label class="hint"><input type="checkbox" data-feature-toggle="fmo" onchange="togglePortalFeature(this)" )HTML";
-    html += checkedAttr(feat_fmo);
-    html += R"HTML(><span><strong data-i18n="fmoConfig">FMO Config</strong><br><span class="hint" data-i18n="featFmoDesc">FMO-V4 voice link, server discovery and certificates</span></span></label></div>
       <div class="item-form feat-row"><label class="hint"><input type="checkbox" data-feature-toggle="aprs" onchange="togglePortalFeature(this)" )HTML";
     html += checkedAttr(feat_aprs);
     html += R"HTML(><span><strong data-i18n="aprsConfig">APRS</strong><br><span class="hint" data-i18n="featAprsDesc">APRS-IS beacons, AFSK and iGate forwarding</span></span></label></div>)HTML";
@@ -1217,8 +1256,9 @@ std::string WifiConfigPortalView_BuildHomeCards(void)
     <div class="nav-cards">
 )HTML";
     html += navCard("/wifi", "wifiConfig", "WiFi Config", true);
-    html += navCard("/nrl", "nrlConfig", "NRL Config", true);
-    html += navCard("/fmo", "fmoConfig", "FMO Config", false, "fmo", feat_fmo);
+    html += navCard("/nrl", "nrlConfig", "NRL Config", true, "nrl", mode_nrl);
+    html += navCard("/dmr", "dmrConfig", "DMR Config", false, "dmr", mode_dmr);
+    html += navCard("/fmo", "fmoConfig", "FMO Config", false, "fmo", mode_fmo);
     html += navCard("/audio", "audioSettings", "Audio Settings", true);
 #if NRL_BOARD == NRL_BOARD_BH4TDV_RF
     html += navCard("/radio", "radioConfig", "RF Module", false);

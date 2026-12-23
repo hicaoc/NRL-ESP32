@@ -33,6 +33,7 @@ typedef enum {
     AUDIO_SRC_MIC = 0,      // onboard mic: raw 16 kHz, or AFE-processed 8 kHz
     AUDIO_SRC_NRL_DOWNLINK, // NRL network voice, G.711-decoded 8 kHz
     AUDIO_SRC_FMO_DOWNLINK, // FMO-V4 MQTT voice, Opus/ADPCM-decoded 8 kHz
+    AUDIO_SRC_DMR_DOWNLINK, // DMR AMBE+2 voice, xombe-decoded 8 kHz
     AUDIO_SRC_BT_HFP_MIC,   // Bluetooth headset mic, 8 kHz SCO
     AUDIO_SRC_ESPNOW,       // ESP-NOW peer voice, G.711-decoded 8 kHz
     AUDIO_SRC_AI,           // xiaozhi AI TTS voice, Opus-decoded 16 kHz
@@ -52,6 +53,7 @@ typedef enum {
     AUDIO_SINK_SPEAKER = 0, // onboard DAC playback queue, 8 kHz
     AUDIO_SINK_NRL_UPLINK,  // NRL network uplink (G.711/UDP), 8 kHz
     AUDIO_SINK_FMO_UPLINK,  // FMO-V4 MQTT uplink (Opus), 8 kHz
+    AUDIO_SINK_DMR_UPLINK,  // DMR network uplink (AMBE+2/UDP), 8 kHz
     AUDIO_SINK_BT_HFP,      // Bluetooth headset speaker, 8 kHz SCO
     AUDIO_SINK_ESPNOW,      // ESP-NOW broadcast uplink (G.711), 8 kHz
     AUDIO_SINK_AI,          // xiaozhi AI mic uplink (Opus-encoded), 16 kHz

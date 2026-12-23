@@ -10,6 +10,7 @@ enum PortalFeatureBit : uint32_t {
     PORTAL_FEAT_SIGNALING = 1u << 2,
     PORTAL_FEAT_MEDIA     = 1u << 3,
     PORTAL_FEAT_SERIAL    = 1u << 4,
+    PORTAL_FEAT_DMR       = 1u << 5,
 };
 
 bool WifiConfigPortal_Init(void);

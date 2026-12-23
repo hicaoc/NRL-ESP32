@@ -61,7 +61,8 @@ typedef struct {
     bool nrl_tx_enabled;  // AFSK audio out through the NRL network uplink
     bool nrl_rx_enabled;  // demodulate NRL network downlink audio
     bool fwd[APRS_FWD_COUNT]; // gateway forwarding switches, see AprsFwdDir
-    uint8_t ssid;         // APRS SSID appended to the radio callsign
+    char callsign[16];    // independent APRS callsign (empty = fallback to NRL callsign)
+    uint8_t ssid;         // APRS SSID appended to the callsign
     char symbol_table;    // e.g. '/'
     char symbol_code;     // e.g. 'I' for the /I TCP/IP symbol
     uint16_t beacon_interval_s;
@@ -144,6 +145,7 @@ bool APRS_SERVICE_SetFwdEnabled(AprsFwdDir dir, bool enabled);
 
 // Configuration (persisted; NULL/out-of-range rejected).
 bool APRS_SERVICE_SetServer(const char *host, uint16_t port);
+bool APRS_SERVICE_SetCallsign(const char *callsign);        // empty = fallback to NRL callsign
 bool APRS_SERVICE_SetSsid(uint8_t ssid);                    // 0..15
 bool APRS_SERVICE_SetSymbol(char table, char code);
 bool APRS_SERVICE_SetBeaconInterval(uint16_t seconds);      // 10..3600

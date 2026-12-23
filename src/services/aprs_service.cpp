@@ -1,4 +1,5 @@
 #include "services/aprs_service.h"
+#include "services/dmr_service.h"
 #include "services/fmo_service.h"
 
 #include "audio/audio_router.h"
@@ -114,6 +115,7 @@ struct PersistBlob {
     uint8_t nrl_rx_enabled;  // appended in 0.8.49: demodulate NRL downlink
     uint8_t fwd[APRS_FWD_COUNT]; // appended in 0.8.50: gateway forwarding switches
     uint8_t gps_power_enabled; // appended in 0.8.83: GPS module power switch
+    char callsign[16];         // appended: independent APRS callsign (empty = fallback)
 } __attribute__((packed));
 
 struct StationRec {
@@ -428,6 +430,7 @@ void persistConfig()
         blob.fwd[i] = s_cfg.fwd[i] ? 1 : 0;
     }
     blob.gps_power_enabled = s_cfg.gps_power_enabled ? 1 : 0;
+    memcpy(blob.callsign, s_cfg.callsign, sizeof(blob.callsign));
 
     nvs_handle_t nvs;
     if (nvs_open(kNvsNamespace, NVS_READWRITE, &nvs) == ESP_OK) {
@@ -528,6 +531,14 @@ void loadConfig()
     s_cfg.gps_power_enabled = has_gps_power_switch
                                   ? blob.gps_power_enabled != 0
                                   : true;
+    const bool has_callsign =
+        size >= offsetof(PersistBlob, callsign) + sizeof(blob.callsign);
+    if (has_callsign) {
+        memcpy(s_cfg.callsign, blob.callsign, sizeof(s_cfg.callsign));
+        s_cfg.callsign[sizeof(s_cfg.callsign) - 1u] = '\0';
+    } else {
+        s_cfg.callsign[0] = '\0';
+    }
     const bool migrate_extended_comment = !has_comment_v3;
     if (migrate_zero_position || migrate_aprs_server || migrate_tcpip_symbol ||
         migrate_extended_comment) {
@@ -557,12 +568,17 @@ void unlockStations() { xSemaphoreGive(s_station_mutex); }
 
 void myCallsign(char *out, size_t out_size)
 {
-    const ExternalRadioConfig *rc = EXTERNAL_RADIO_GetConfig();
-    const char *call = (rc != nullptr && rc->callsign[0] != '\0') ? rc->callsign : "N0CALL";
-    if (s_cfg.ssid > 0) {
-        snprintf(out, out_size, "%s-%u", call, (unsigned)s_cfg.ssid);
+    const char *call = nullptr;
+    if (s_cfg.callsign[0] != '\0') {
+        call = s_cfg.callsign;
     } else {
-        snprintf(out, out_size, "%s", call);
+        const ExternalRadioConfig *rc = EXTERNAL_RADIO_GetConfig();
+        call = (rc != nullptr && rc->callsign[0] != '\0') ? rc->callsign : "N0CALL";
+    }
+    if (s_cfg.ssid > 0) {
+        snprintf(out, out_size, "%.9s-%u", call, (unsigned)(s_cfg.ssid & 0x0Fu));
+    } else {
+        snprintf(out, out_size, "%.9s", call);
     }
 }
 
@@ -1663,7 +1679,8 @@ void txPump()
             AudioRouter_PushFrame(AUDIO_SRC_APRS, MODEM_TX_SAMPLE_RATE, chunk,
                                   kTxChunkSamples);
         }
-        if (nrl_tx && !NRLAudioBridge_SendGeneratedPcm8k(chunk, kTxChunkSamples)) {
+        if (nrl_tx && NRLAudioBridge_IsRuntimeActive() &&
+            !NRLAudioBridge_SendGeneratedPcm8k(chunk, kTxChunkSamples)) {
             ESP_LOGW(TAG, "NRL AFSK packet send failed");
         }
         tx_pushed_samples += kTxChunkSamples;
@@ -2023,7 +2040,7 @@ void applyRouteState()
     lockCfg();
     const bool rx = s_cfg.enabled && s_cfg.rf_rx_enabled;
     const bool tx = s_cfg.enabled && (s_cfg.rf_tx_enabled || s_aprs_rf_ptt_held);
-    const bool nrl_rx = s_cfg.enabled && s_cfg.nrl_rx_enabled;
+    const bool nrl_rx = s_cfg.enabled && s_cfg.nrl_rx_enabled && NRLAudioBridge_IsRuntimeActive();
     unlockCfg();
     AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_APRS, rx);
     AudioRouter_SetRoute(AUDIO_SRC_APRS, AUDIO_SINK_SPEAKER, tx);
@@ -2041,7 +2058,8 @@ void modemPtt(bool on)
     if (on) {
         s_afsk_armed = false;
         const bool want_rf = (s_active_afsk_targets & APRS_TX_TARGET_RF) != 0u;
-        const bool want_nrl = (s_active_afsk_targets & APRS_TX_TARGET_NRL) != 0u;
+        const bool want_nrl = (s_active_afsk_targets & APRS_TX_TARGET_NRL) != 0u &&
+                              NRLAudioBridge_IsRuntimeActive();
         ESP_LOGI(TAG, "PTT on (rf=%d nrl=%d)", want_rf ? 1 : 0, want_nrl ? 1 : 0);
         if (want_rf) {
 #if defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
@@ -2060,7 +2078,7 @@ void modemPtt(bool on)
         // Exclusive NRL uplink while the AFSK frame is on air: the modem audio
         // must be the only producer in the G.711/Opus accumulator, so the mic
         // (and BT headset mic) routes are parked for the duration.
-        if (want_nrl && !FMO_IsTransmitSelected()) {
+        if (want_nrl && !FMO_IsTransmitSelected() && !DMR_IsTransmitSelected()) {
             s_aprs_nrl_mic_parked = true;
             AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, false);
             AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, false);
@@ -2069,7 +2087,7 @@ void modemPtt(bool on)
         ESP_LOGI(TAG, "PTT off");
         if (s_aprs_nrl_mic_parked) {
             s_aprs_nrl_mic_parked = false;
-            if (!FMO_IsTransmitSelected()) {
+            if (!FMO_IsTransmitSelected() && !DMR_IsTransmitSelected()) {
                 AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, true);
                 AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, true);
             }
@@ -2147,7 +2165,7 @@ void aprsTask(void *)
             }
             if (s_aprs_nrl_mic_parked) {
                 s_aprs_nrl_mic_parked = false;
-                if (!FMO_IsTransmitSelected()) {
+                if (!FMO_IsTransmitSelected() && !DMR_IsTransmitSelected()) {
                     AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, true);
                     AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, true);
                 }
@@ -2450,6 +2468,33 @@ extern "C" bool APRS_SERVICE_SetSsid(uint8_t ssid)
     lockCfg();
     s_cfg.ssid = ssid;
     persistConfig();
+    unlockCfg();
+    return true;
+}
+
+extern "C" bool APRS_SERVICE_SetCallsign(const char *callsign)
+{
+    if (s_cfg_mutex == nullptr) {
+        return false;
+    }
+    char clean[sizeof(s_cfg.callsign)] = {};
+    if (callsign != nullptr) {
+        size_t n = 0u;
+        for (size_t i = 0u; callsign[i] != '\0' && n + 1u < sizeof(clean) && n < 9u; ++i) {
+            const unsigned char ch = static_cast<unsigned char>(callsign[i]);
+            if (isalnum(ch)) {
+                clean[n++] = static_cast<char>(toupper(ch));
+            }
+        }
+        clean[n] = '\0';
+    }
+    lockCfg();
+    const bool changed = strcmp(s_cfg.callsign, clean) != 0;
+    memcpy(s_cfg.callsign, clean, sizeof(s_cfg.callsign));
+    persistConfig();
+    if (changed) {
+        s_is_reconnect_requested = true;
+    }
     unlockCfg();
     return true;
 }

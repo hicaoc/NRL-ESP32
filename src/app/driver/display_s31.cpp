@@ -22,6 +22,8 @@
 #include "../../services/speaker_info.h"
 #include "../../services/fmo_cert_store.h"
 #include "../../services/map_tiles.h"
+#include "../../services/comm_mode.h"
+#include "../../services/dmr_service.h"
 #include "../../services/music_player.h"
 #include "../../services/music_playlist.h"
 #include "../../services/nanny.h"
@@ -421,6 +423,8 @@ char s_shown_eptt_codec[8] = {};
 // state onto the on-screen button (add/remove LV_STATE_PRESSED).
 lv_obj_t *s_btn_ptt = nullptr;
 lv_obj_t *s_btn_eptt = nullptr;
+lv_obj_t *s_btn_mode_pills[3] = {};
+uint8_t s_home_comm_mode = 0u;
 bool s_ptt_shown_pressed = false;
 bool s_eptt_shown_pressed = false;
 lv_obj_t *s_lbl_cpu = nullptr;
@@ -1235,6 +1239,8 @@ lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h)
 void action(lv_event_t *event);
 void volumeEvent(lv_event_t *event);
 void softPttEvent(lv_event_t *event);
+void dmrPttEvent(lv_event_t *event);
+void commModePillEvent(lv_event_t *event);
 void espnowPttEvent(lv_event_t *event);
 void fmoPttEvent(lv_event_t *event);
 void wifiEnableEvent(lv_event_t *event);
@@ -1452,6 +1458,8 @@ void formatStationBadge(char *out, size_t out_size, const char *call, unsigned s
 void clearScreen()
 {
     NRLAudioBridge_SetPtt(false);
+    DMR_SetPtt(false);
+    FMO_SetPtt(false);
     ESPNOW_LINK_SetPtt(false);
     FMO_SetPtt(false);
     // A page (re)build renders current config; consume any pending change.
@@ -1622,6 +1630,7 @@ void clearScreen()
     s_shown_eptt_codec[0] = '\0';
     s_btn_ptt = nullptr;
     s_btn_eptt = nullptr;
+    for (int i = 0; i < 3; ++i) s_btn_mode_pills[i] = nullptr;
     s_ptt_shown_pressed = false;
     s_eptt_shown_pressed = false;
     s_lbl_cpu = nullptr;
@@ -1898,13 +1907,34 @@ void buildHome()
     lv_label_set_long_mode(s_lbl_fmo_server, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_label_set_text(s_lbl_fmo_server, "FMO ---");
 
-    // Right: two large touch targets. FMO gets the auxiliary half whenever its
-    // uplink is armed; otherwise the established ESP-NOW split is retained.
-    FmoConfig fmo_config = {};
-    FMO_GetConfig(&fmo_config);
-    const uint8_t aux_ptt = (fmo_config.enabled && fmo_config.transmit) ? 2u :
-                            ESPNOW_LINK_IsEnabled() ? 1u : 0u;
+    // Right: top 3-segment mode switcher (NRL / DMR / FMO) + adaptive PTT.
+    const CommMode active_mode = COMM_MODE_Get();
+    s_home_comm_mode = static_cast<uint8_t>(active_mode);
+    const uint8_t aux_ptt = ESPNOW_LINK_IsEnabled() ? 1u : 0u;
     s_home_aux_ptt = aux_ptt;
+
+    static constexpr CommMode kPillModes[3] = {COMM_MODE_NRL, COMM_MODE_DMR, COMM_MODE_FMO};
+    static constexpr const char *kPillNames[3] = {"NRL", "DMR", "FMO"};
+    static constexpr uint32_t kPillColors[3] = {kColorAccent, 0x10B981u, kColorFmo};
+    for (int i = 0; i < 3; ++i) {
+        const bool sel = (active_mode == kPillModes[i]);
+        lv_obj_t *pill = lv_button_create(scr);
+        lv_obj_set_pos(pill, 502 + i * 94, 78);
+        lv_obj_set_size(pill, 88, 46);
+        lv_obj_set_style_radius(pill, 10, 0);
+        lv_obj_set_style_bg_color(pill, lv_color_hex(sel ? kPillColors[i] : kColorPanel2), 0);
+        lv_obj_set_style_bg_opa(pill, sel ? LV_OPA_30 : LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(pill, lv_color_hex(sel ? kPillColors[i] : kColorBorder), 0);
+        lv_obj_set_style_border_width(pill, sel ? 2 : 1, 0);
+        lv_obj_set_style_pad_all(pill, 0, 0);
+        lv_obj_add_event_cb(pill, commModePillEvent, LV_EVENT_CLICKED,
+                            reinterpret_cast<void *>(static_cast<intptr_t>(kPillModes[i])));
+        lv_obj_t *pl = label(pill, &lv_font_montserrat_20, sel ? kPillColors[i] : kColorSub);
+        lv_obj_center(pl);
+        lv_label_set_text(pl, kPillNames[i]);
+        s_btn_mode_pills[i] = pill;
+    }
+
     auto make_ptt = [&scr](int y, int h, void (*cb)(lv_event_t *), uint32_t pressed_color) {
         lv_obj_t *ptt = lv_button_create(scr);
         lv_obj_set_pos(ptt, 502, y);
@@ -1919,39 +1949,47 @@ void buildHome()
         lv_obj_add_event_cb(ptt, cb, LV_EVENT_PRESS_LOST, nullptr);
         return ptt;
     };
-    // TX-codec tag in a PTT button's top-right corner; text is kept current by
-    // refreshHome so codec changes from any config surface show up live.
     auto make_codec_tag = [](lv_obj_t *ptt, uint32_t color) {
         lv_obj_t *tag = label(ptt, &lv_font_montserrat_20, color);
         lv_obj_align(tag, LV_ALIGN_TOP_RIGHT, -6, 2);
         lv_label_set_text(tag, "");
         return tag;
     };
+
+    void (*primary_cb)(lv_event_t *) = (active_mode == COMM_MODE_DMR) ? dmrPttEvent
+                                     : (active_mode == COMM_MODE_FMO) ? fmoPttEvent
+                                     : softPttEvent;
+    const uint32_t primary_press = (active_mode == COMM_MODE_DMR) ? 0x0B5D42u
+                                 : (active_mode == COMM_MODE_FMO) ? 0x7A4D12u
+                                 : 0x7A1F1Fu;
+    const uint32_t primary_txt_col = (active_mode == COMM_MODE_DMR) ? 0x10B981u
+                                   : (active_mode == COMM_MODE_FMO) ? kColorFmo
+                                   : kColorText;
+    const char *primary_title = (active_mode == COMM_MODE_DMR) ? "DMR PTT"
+                              : (active_mode == COMM_MODE_FMO) ? "FMO PTT"
+                              : tr("NRL PTT");
+
     if (aux_ptt == 0u) {
-        lv_obj_t *ptt = make_ptt(78, 270, softPttEvent, 0x7A1F1F);
-        lv_obj_t *ptt_lbl = label(ptt, &lv_font_montserrat_48, kColorText);
+        lv_obj_t *ptt = make_ptt(132, 216, primary_cb, primary_press);
+        lv_obj_t *ptt_lbl = label(ptt, &lv_font_montserrat_48, primary_txt_col);
         lv_obj_center(ptt_lbl);
-        lv_label_set_text(ptt_lbl, tr("NRL PTT"));
-        s_lbl_ptt_codec = make_codec_tag(ptt, kColorSub);
+        lv_label_set_text(ptt_lbl, primary_title);
+        s_lbl_ptt_codec = make_codec_tag(ptt, primary_txt_col);
         s_btn_ptt = ptt;
     } else {
-        lv_obj_t *ptt = make_ptt(78, 128, softPttEvent, 0x7A1F1F);
-        lv_obj_t *ptt_lbl = label(ptt, &lv_font_montserrat_28, kColorText);
+        lv_obj_t *ptt = make_ptt(132, 104, primary_cb, primary_press);
+        lv_obj_t *ptt_lbl = label(ptt, &lv_font_montserrat_28, primary_txt_col);
         lv_obj_center(ptt_lbl);
-        lv_label_set_text(ptt_lbl, tr("NRL PTT"));
-        s_lbl_ptt_codec = make_codec_tag(ptt, kColorSub);
+        lv_label_set_text(ptt_lbl, primary_title);
+        s_lbl_ptt_codec = make_codec_tag(ptt, primary_txt_col);
         s_btn_ptt = ptt;
 
-        const bool fmo_aux = aux_ptt == 2u;
-        lv_obj_t *eptt = make_ptt(220, 128,
-                                  fmo_aux ? fmoPttEvent : espnowPttEvent,
-                                  fmo_aux ? 0x7A4D12 : 0x4C1D95);
-        lv_obj_t *eptt_lbl = label(eptt, &lv_font_montserrat_28,
-                                   fmo_aux ? kColorFmo : kColorDuplex);
+        lv_obj_t *eptt = make_ptt(244, 104, espnowPttEvent, 0x4C1D95);
+        lv_obj_t *eptt_lbl = label(eptt, &lv_font_montserrat_28, kColorDuplex);
         lv_obj_center(eptt_lbl);
         lv_obj_set_style_text_align(eptt_lbl, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_text(eptt_lbl, fmo_aux ? "FMO PTT" : tr("ESP-NOW PTT"));
-        s_lbl_eptt_codec = make_codec_tag(eptt, fmo_aux ? kColorFmo : kColorDuplex);
+        lv_label_set_text(eptt_lbl, tr("ESP-NOW PTT"));
+        s_lbl_eptt_codec = make_codec_tag(eptt, kColorDuplex);
         s_btn_eptt = eptt;
     }
 
@@ -6688,6 +6726,8 @@ void softPttEvent(lv_event_t *event)
         case LV_EVENT_RELEASED:
         case LV_EVENT_PRESS_LOST:
             NRLAudioBridge_SetPtt(false);
+    DMR_SetPtt(false);
+    FMO_SetPtt(false);
             break;
         default:
             return;
@@ -6710,6 +6750,28 @@ void espnowPttEvent(lv_event_t *event)
             return;
     }
     s_last_refresh_ms = 0;
+}
+
+void dmrPttEvent(lv_event_t *event)
+{
+    switch (lv_event_get_code(event)) {
+        case LV_EVENT_PRESSED:
+            DMR_SetPtt(true);
+            break;
+        case LV_EVENT_RELEASED:
+        case LV_EVENT_PRESS_LOST:
+            DMR_SetPtt(false);
+            break;
+        default:
+            break;
+    }
+}
+
+void commModePillEvent(lv_event_t *event)
+{
+    const CommMode mode = static_cast<CommMode>(
+        reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+    (void)COMM_MODE_Set(mode, true);
 }
 
 void fmoPttEvent(lv_event_t *event)
@@ -6827,11 +6889,31 @@ void tickerWindow(const char *src, size_t start, const size_t glyphs, char *out,
 
 void refreshStationBadges()
 {
-    const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
-
     char local[24] = {};
-    formatStationBadge(local, sizeof(local), cfg ? cfg->callsign : nullptr,
-                       cfg ? static_cast<unsigned>(cfg->callsign_ssid) : 0u);
+    const CommMode cm = COMM_MODE_Get();
+    if (cm == COMM_MODE_DMR) {
+        DmrConfig dmr_cfg = {};
+        DMR_GetConfig(&dmr_cfg);
+        if (dmr_cfg.callsign[0] != '\0') {
+            snprintf(local, sizeof(local), "%.15s", dmr_cfg.callsign);
+        } else if (dmr_cfg.dmr_id != 0u) {
+            snprintf(local, sizeof(local), "ID %lu",
+                     static_cast<unsigned long>(dmr_cfg.dmr_id));
+        } else {
+            snprintf(local, sizeof(local), "DMR");
+        }
+    } else if (cm == COMM_MODE_FMO) {
+        FmoIdentityStatus fmo_id = {};
+        if (FMO_CERT_GetStatus(&fmo_id) == ESP_OK && fmo_id.callsign[0] != '\0') {
+            snprintf(local, sizeof(local), "%.15s", fmo_id.callsign);
+        } else {
+            snprintf(local, sizeof(local), "FMO");
+        }
+    } else {
+        const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
+        formatStationBadge(local, sizeof(local), cfg ? cfg->callsign : nullptr,
+                           cfg ? static_cast<unsigned>(cfg->callsign_ssid) : 0u);
+    }
     setLabel(s_lbl_local_station, s_shown_local_station, sizeof(s_shown_local_station), local);
 
     char voice_call[8] = {};
@@ -6879,13 +6961,10 @@ void refreshStationBadges()
 
 void refreshHome()
 {
-    FmoConfig fmo_config = {};
-    FMO_GetConfig(&fmo_config);
-    const uint8_t wanted_aux = (fmo_config.enabled && fmo_config.transmit) ? 2u :
-                               ESPNOW_LINK_IsEnabled() ? 1u : 0u;
-    // Optional-link config changed through LCD, Web or AT: rebuild the split
-    // control so the auxiliary button changes between FMO and ESP-NOW.
-    if (wanted_aux != s_home_aux_ptt) {
+    const CommMode active_mode = COMM_MODE_Get();
+    const uint8_t wanted_aux = ESPNOW_LINK_IsEnabled() ? 1u : 0u;
+    if (wanted_aux != s_home_aux_ptt ||
+        static_cast<uint8_t>(active_mode) != s_home_comm_mode) {
         buildHome();
         return;
     }
@@ -6896,45 +6975,63 @@ void refreshHome()
     const bool tx = NRLAudioBridge_PttActive();
     const bool espnow_tx = ESPNOW_LINK_PttActive();
     const bool espnow_rx = ESPNOW_LINK_IsReceiving();
+    FmoConfig fmo_config = {};
+    FMO_GetConfig(&fmo_config);
     FmoLinkStatus fmo = {};
     FMO_GetLinkStatus(&fmo);
     const bool fmo_tx = FMO_PttActive();
     const bool fmo_rx = fmo.receiving && fmo.voice_callsign[0] != '\0';
+    DmrLinkStatus dmr = {};
+    DMR_GetLinkStatus(&dmr);
+    DmrConfig dmr_cfg = {};
+    DMR_GetConfig(&dmr_cfg);
+    const bool dmr_tx = dmr.active && (dmr.transmitting || DMR_PttActive());
+    const bool dmr_rx = dmr.active && dmr.receiving;
 
-    // Mirror the physical PTT / ESP-NOW PTT state onto the on-screen buttons so
-    // the user sees the same pressed highlight regardless of input source.
-    if (s_btn_ptt != nullptr && tx != s_ptt_shown_pressed) {
-        s_ptt_shown_pressed = tx;
-        if (tx) lv_obj_add_state(s_btn_ptt, LV_STATE_PRESSED);
-        else    lv_obj_remove_state(s_btn_ptt, LV_STATE_PRESSED);
+    const bool primary_tx = (active_mode == COMM_MODE_DMR) ? dmr_tx
+                          : (active_mode == COMM_MODE_FMO) ? fmo_tx
+                          : tx;
+    if (s_btn_ptt != nullptr && primary_tx != s_ptt_shown_pressed) {
+        s_ptt_shown_pressed = primary_tx;
+        if (primary_tx) lv_obj_add_state(s_btn_ptt, LV_STATE_PRESSED);
+        else            lv_obj_remove_state(s_btn_ptt, LV_STATE_PRESSED);
     }
-    const bool aux_tx = s_home_aux_ptt == 2u ? fmo_tx : espnow_tx;
+    const bool aux_tx = espnow_tx;
     if (s_btn_eptt != nullptr && aux_tx != s_eptt_shown_pressed) {
         s_eptt_shown_pressed = aux_tx;
         if (aux_tx) lv_obj_add_state(s_btn_eptt, LV_STATE_PRESSED);
-        else           lv_obj_remove_state(s_btn_eptt, LV_STATE_PRESSED);
+        else        lv_obj_remove_state(s_btn_eptt, LV_STATE_PRESSED);
     }
     char espnow_peer[16] = {};
     if (espnow_rx) {
         ESPNOW_LINK_GetLastPeer(espnow_peer, sizeof(espnow_peer));
     }
 
-    // TX-codec tags on the PTT buttons: each link has its own codec switch.
     setLabel(s_lbl_ptt_codec, s_shown_ptt_codec, sizeof(s_shown_ptt_codec),
+             (active_mode == COMM_MODE_DMR) ? "" :
+             (active_mode == COMM_MODE_FMO) ? "OPUS" :
              (NRLAudioBridge_GetVoiceCodec() == 1u) ? "OPUS" : "G711");
     setLabel(s_lbl_eptt_codec, s_shown_eptt_codec, sizeof(s_shown_eptt_codec),
-             s_home_aux_ptt == 2u ? "OPUS" :
              (ESPNOW_LINK_GetTxCodec() == 1u) ? "OPUS" : "G711");
 
     const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
-    // FMO is given display priority when two network streams overlap; its
-    // callsign uses a distinct amber palette. Local station stays in top bar.
-    const bool has_fmo_caller = fmo_rx;
-    const bool has_caller = (!has_fmo_caller && rx && voice_call[0] != '\0');
-    const bool has_espnow_caller = (!has_fmo_caller && !has_caller &&
+    const bool has_dmr_caller = dmr_rx;
+    const bool has_fmo_caller = !has_dmr_caller && fmo_rx;
+    const bool has_caller = (!has_dmr_caller && !has_fmo_caller && rx && voice_call[0] != '\0');
+    const bool has_espnow_caller = (!has_dmr_caller && !has_fmo_caller && !has_caller &&
                                     espnow_rx && espnow_peer[0] != '\0');
     char call[24] = {};
-    if (has_fmo_caller) {
+    if (has_dmr_caller) {
+        if (dmr.rx_callsign[0] != '\0') {
+            snprintf(call, sizeof(call), "%.15s", dmr.rx_callsign);
+        } else {
+            snprintf(call, sizeof(call), "%lu", static_cast<unsigned long>(dmr.rx_src_id));
+        }
+    } else if (active_mode == COMM_MODE_DMR && !has_espnow_caller) {
+        snprintf(call, sizeof(call), "%s %lu",
+                 dmr_cfg.private_call ? "PC" : "TG",
+                 static_cast<unsigned long>(dmr_cfg.tg_id));
+    } else if (has_fmo_caller) {
         snprintf(call, sizeof(call), "%s", fmo.voice_callsign);
     } else if (has_espnow_caller) {
         snprintf(call, sizeof(call), "%s", espnow_peer);
@@ -6945,7 +7042,19 @@ void refreshHome()
 
     char dmrid[sizeof(s_shown_dmrid)] = {};
     const uint32_t remote_dmr_id = NRLAudioBridge_GetRemoteDmrId();
-    if (has_caller && remote_dmr_id != 0u) {
+    if (has_dmr_caller) {
+        snprintf(dmrid, sizeof(dmrid), "DMR %s%lu | TS%u CC%u",
+                 dmr.rx_private ? "PC " : "TG ",
+                 static_cast<unsigned long>(dmr.rx_dst_id),
+                 static_cast<unsigned>(dmr.rx_slot),
+                 static_cast<unsigned>(dmr_cfg.color_code));
+    } else if (active_mode == COMM_MODE_DMR && !has_espnow_caller) {
+        snprintf(dmrid, sizeof(dmrid), "DMR %.12s | TS%u CC%u | %.40s",
+                 dmr.state_text,
+                 static_cast<unsigned>(dmr_cfg.slot),
+                 static_cast<unsigned>(dmr_cfg.color_code),
+                 dmr_cfg.host[0] != '\0' ? dmr_cfg.host : "---");
+    } else if (has_caller && remote_dmr_id != 0u) {
         snprintf(dmrid, sizeof(dmrid), "DMRID %lu",
                  static_cast<unsigned long>(remote_dmr_id));
     } else if (has_fmo_caller || has_caller || has_espnow_caller) {
@@ -6974,7 +7083,8 @@ void refreshHome()
         // Spread only the placeholder dashes so they read bigger; keep a real
         // callsign at normal spacing. Only re-apply on change (avoids a full
         // re-render every tick).
-        const int letter_space = (has_fmo_caller || has_caller || has_espnow_caller) ? 0 : 12;
+        const int letter_space = (has_dmr_caller || active_mode == COMM_MODE_DMR ||
+                                  has_fmo_caller || has_caller || has_espnow_caller) ? 0 : 12;
         if (letter_space != s_ls_callsign) {
             s_ls_callsign = letter_space;
             lv_obj_set_style_text_letter_space(s_lbl_callsign, letter_space, 0);
@@ -6984,7 +7094,15 @@ void refreshHome()
     const char *caption = "STANDBY";
     uint32_t color = kColorDim;
     uint32_t call_color = kColorText;
-    if (fmo_tx && fmo_rx) {
+    if (dmr_tx) {
+        caption = "DMR TX";
+        color = kColorTx;
+        call_color = kColorTx;
+    } else if (dmr_rx) {
+        caption = "DMR RX";
+        color = 0x10B981u;
+        call_color = 0x10B981u;
+    } else if (fmo_tx && fmo_rx) {
         caption = "FMO FULL DUPLEX";
         color = kColorFmo;
         call_color = kColorFmo;
@@ -7015,6 +7133,10 @@ void refreshHome()
         caption = "ESP-NOW RX";
         color = kColorDuplex;
         call_color = kColorDuplex;
+    } else if (active_mode == COMM_MODE_DMR) {
+        caption = dmr.connected ? "DMR ONLINE" : "DMR STANDBY";
+        color = dmr.connected ? 0x10B981u : kColorWarn;
+        call_color = dmr.connected ? 0x10B981u : kColorDim;
     } else {
         call_color = kColorDim;
     }
@@ -7023,12 +7145,14 @@ void refreshHome()
     }
     setLabelColor(s_lbl_callsign, s_clr_callsign, call_color);
 
-    const char *rx_source = has_fmo_caller ? "FMO" :
+    const char *rx_source = has_dmr_caller ? "DMR" :
+                            has_fmo_caller ? "FMO" :
                             has_caller ? "NRL" :
                             has_espnow_caller ? "ESP-NOW" : "";
     if (setLabel(s_lbl_rx_source, s_shown_rx_source,
                  sizeof(s_shown_rx_source), rx_source)) {
-        const uint32_t source_color = has_fmo_caller ? kColorFmo :
+        const uint32_t source_color = has_dmr_caller ? 0x10B981u :
+                                      has_fmo_caller ? kColorFmo :
                                       has_espnow_caller ? kColorDuplex : kColorAccent;
         lv_obj_set_style_text_color(s_lbl_rx_source, lv_color_hex(source_color), 0);
     }
@@ -7042,7 +7166,9 @@ void refreshHome()
 
     // Source audio codec of the incoming stream (blank unless receiving).
     const char *rx_codec = "";
-    if (has_fmo_caller) {
+    if (has_dmr_caller) {
+        rx_codec = "";
+    } else if (has_fmo_caller) {
         rx_codec = fmo.voice_codec;
     } else if (has_caller) {
         rx_codec = (NRLAudioBridge_GetRxCodec() == 1u) ? "OPUS" : "G.711";

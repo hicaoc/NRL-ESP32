@@ -17,6 +17,9 @@ void STATUS_IO_SetFmoPttActive(bool active);
 // APRS RF AFSK transmit owns an independent radio-PTT latch so RF beacons
 // and messages key hardware PTT (and suppress Software VOX feedback).
 void STATUS_IO_SetAprsPttActive(bool active);
+// DMR downlink owns an independent radio-PTT latch so incoming DMR voice keys
+// hardware PTT on radio-interface boards and suppresses Software VOX feedback.
+void STATUS_IO_SetDmrPttActive(bool active);
 void STATUS_IO_NotifyHeartbeatReceived(void);
 // True while NRL server traffic has arrived within the last few seconds (same
 // window as the white NET LED): the practical "NRL server link up" signal.

@@ -619,7 +619,7 @@ extern "C" uint8_t ESPNOW_LINK_GetTxCodec(void)
 
 extern "C" void ESPNOW_LINK_SetPttMode(const uint8_t mode)
 {
-    s_ptt_mode = mode <= 2u ? mode : 0u;
+    s_ptt_mode = mode <= 3u ? mode : 0u;
     if (s_ptt_mode != 1u) {
         s_ptt_held = false;
     }

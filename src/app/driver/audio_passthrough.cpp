@@ -575,7 +575,7 @@ static void maybe_i2s_path_heal(void) {
 
 static StaticSemaphore_t s_output_queue_mutex_buf;
 static StaticSemaphore_t s_voice_fifo_mutex_buf;
-static bool s_voice_fifo_playing[4] = {};
+static bool s_voice_fifo_playing[5] = {};
 
 static void output_queue_init(void) {
     if (s_output_queue_mutex == nullptr) {
@@ -827,26 +827,28 @@ static void audio_log_mic_frame_stats(const int16_t *frame) {
 //     per-source latency stays bounded) and the FIFOs are sample-summed into
 //     the playback frame on pop.
 
+constexpr int kVoiceFifoCount = 5;
 constexpr size_t kVoiceFifoSamples = kFrameSamples * 12u; // 120 ms per source
 constexpr size_t kVoiceFifoPrimeSamples = kFrameSamples * 2u; // 20 ms
-NRL_PSRAM_BSS static int16_t s_voice_fifo[4][kVoiceFifoSamples];
-static uint16_t s_voice_fifo_head[4];
-static uint16_t s_voice_fifo_count[4];
-static uint32_t s_voice_last_active_ms[4];
+NRL_PSRAM_BSS static int16_t s_voice_fifo[kVoiceFifoCount][kVoiceFifoSamples];
+static uint16_t s_voice_fifo_head[kVoiceFifoCount];
+static uint16_t s_voice_fifo_count[kVoiceFifoCount];
+static uint32_t s_voice_last_active_ms[kVoiceFifoCount];
 static uint32_t s_arb_log_ms = 0;
 static SemaphoreHandle_t s_voice_fifo_mutex = nullptr;
 
-// FIFO index by source: NRL, FMO, ESPNOW, AI. Priority: ESPNOW > AI > NRL > FMO.
+// FIFO index by source: NRL, FMO, ESPNOW, AI, DMR. Priority: ESPNOW > AI > NRL/DMR > FMO.
 static int voice_source_index(const uint8_t source_id) {
     switch (source_id) {
         case AUDIO_SRC_NRL_DOWNLINK: return 0;
         case AUDIO_SRC_FMO_DOWNLINK: return 1;
         case AUDIO_SRC_ESPNOW:      return 2;
         case AUDIO_SRC_AI:          return 3;
+        case AUDIO_SRC_DMR_DOWNLINK: return 4;
         default:                    return -1;
     }
 }
-static const uint8_t kVoicePrio[4] = {1u, 0u, 3u, 2u};
+static const uint8_t kVoicePrio[kVoiceFifoCount] = {1u, 0u, 3u, 2u, 1u};
 
 static bool voice_mix_enabled(void) {
     const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
@@ -855,7 +857,7 @@ static bool voice_mix_enabled(void) {
 
 static bool speaker_voice_arbitrate(const int idx) {
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
-    for (int v = 0; v < 4; ++v) {
+    for (int v = 0; v < kVoiceFifoCount; ++v) {
         if (v == idx || kVoicePrio[v] < kVoicePrio[idx]) {
             continue;
         }
@@ -942,7 +944,7 @@ static void voice_mix_accumulate(int16_t *frame, const size_t count) {
         return;
     }
     int16_t tmp[kFrameSamples];
-    for (int v = 0; v < 4; ++v) {
+    for (int v = 0; v < kVoiceFifoCount; ++v) {
         const size_t n = voice_fifo_pop_locked(v, tmp, count);
         for (size_t i = 0; i < n; ++i) {
             const int32_t sum = static_cast<int32_t>(frame[i]) + tmp[i];

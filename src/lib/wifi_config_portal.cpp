@@ -29,6 +29,9 @@
 #include "../services/signaling_service.h"
 #include "../services/display_notice.h"
 #include "../services/espnow_link.h"
+#include "../services/comm_mode.h"
+#include "../services/dmr_directory.h"
+#include "../services/dmr_service.h"
 #include "../services/fmo_activate.h"
 #include "../services/fmo_cert_store.h"
 #include "../services/fmo_favorites.h"
@@ -1491,7 +1494,7 @@ static const char kFmoPage[] = R"FMO(<!doctype html><html lang="en"><head>
 <section class="panel"><h2>服务器广播（FMO-V4 STATION）</h2><form id="bcfg"><div class="grid"><label class="fmo-row"><input type="checkbox" name="bcast_enabled" value="1" id="bc_enabled">启用 APRS-IS 周期广播</label><label>周期<select name="bcast_mode" id="bc_mode"><option value="2">5 分钟</option><option value="3">10 分钟</option><option value="4">60 分钟</option></select></label><label>国家码（2 字母，手填）<input name="bcast_country" id="bc_country" maxlength="2" placeholder="CN"></label><label>SSID（0-15，0=不带）<input name="bcast_ssid" id="bc_ssid" type="number" min="0" max="15" placeholder="0"></label><label>覆盖半径 km<input name="bcast_cover_km" id="bc_cover" type="number" min="0" max="5000"></label><label>服务器名称（线上 UTF-8）<input name="bcast_name" id="bc_name" maxlength="32" placeholder="留空=当前服务器名"></label><label>广播 host<input name="bcast_host" id="bc_host" maxlength="63" placeholder="留空=当前 FMO host"></label><label>广播端口<input name="bcast_port" id="bc_port" type="number" min="0" max="65535" placeholder="0=当前 FMO 端口"></label><label>在线/峰值（0=自动）<div class="fmo-row"><input name="bcast_online" id="bc_online" type="number" min="0"><input name="bcast_peak" id="bc_peak" type="number" min="0"></div><div class="hint" id="bc_auto">填 0 使用自动</div></label></div><input type="hidden" name="bcast_present" value="1"><button type="submit">保存广播配置</button></form><div class="fmo-row" style="margin-top:6px"><button type="button" id="own_connect">连接我的服务器</button><button type="button" id="bc_now">立即广播</button></div><p class="hint">「连接我的服务器」：以上方“广播 host/端口”为地址直连自有服务器，服务器身份（呼号/UID/指纹）取本机证书，同呼号自动以 super 角色登录，无需等待 APRS 发现；登录成功后门控通过，即可启用周期广播或点「立即广播」。</p><p id="bstat" class="mono hint">加载中…</p><p class="hint">门控：MQTT 已连接、实际登录角色为 super（admin 暂不等同）、服务器呼号==本机证书呼号、APRS-IS logresp verified、SNTP 已同步；另有 60 秒最小限速。坐标取当前位置（GPS 新鲜优先，否则默认坐标）。远程关停（SERVER_REMOTE_CONTROL）未实现。</p></section>
 <section class="panel"><h2>个人信标（FMO-V4 BEACON）</h2><form id="ncfg"><div class="grid"><label class="fmo-row"><input type="checkbox" name="bcn_enabled" value="1" id="nb_enabled">启用个人信标（固定 10 分钟周期）</label><label>SSID（0-15，0=不带）<input name="bcn_ssid" id="nb_ssid" type="number" min="0" max="15" placeholder="0"></label><label>频率 MHz（20-500，4 位小数）<input name="bcn_freq" id="nb_freq" maxlength="10" placeholder="439.1625"></label><label>天线高度 m（0=不播 HEIGHT）<input name="bcn_height" id="nb_height" type="number" min="0" max="65535"></label><label>电台 RIG（≤16 字符，线上 UTF-8）<input name="bcn_rig" id="nb_rig" placeholder="留空=不播 RIG"></label><label>天线 ANT（≤16 字符，线上 UTF-8）<input name="bcn_ant" id="nb_ant" placeholder="留空=不播 ANT"></label><label>APRS 个性消息 APFMO2（≤64 字符）<input name="bcn_aprs_msg" id="nb_msg" placeholder="信标成功后跟发，留空=不发"></label><label>登录公告 APFMO1（≤128 字符）<input name="bcn_notice" id="nb_notice" placeholder="服务器广播成功后跟发，留空=不发"></label><label>QSO 消息（仅存储，≤128 字符）<input name="bcn_qso_msg" id="nb_qso" placeholder="传输机制待研究"></label></div><input type="hidden" name="bcn_present" value="1"><button type="submit">保存信标配置</button></form><p id="nstat" class="mono hint">加载中…</p><p class="hint">门控：APRS-IS logresp verified + 证书就绪 + 频率&gt;0；固定 10 分钟周期 + 60 秒最小限速，不依赖服务器/super 角色。文本禁英文逗号；线上 RIG/ANT/消息/公告为 UTF-8（与签名 TBS 内一致）。整条信标帧 ≤512 字符，超长放弃。APFMO1 公告的名称/在线/峰值沿用服务器广播生效值。</p></section>
 <script>
-const fmoI18n={en:{language:'Language',configAp:'Config AP',stationIp:'Station IP',configApShort:'AP',stationIpShort:'STA',themeToggle:'Theme',navDashboard:'Overview',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'Audio',navMore:'More',navGroupConn:'Connectivity',navGroupRadio:'Radio & Audio',navGroupSys:'Peripherals & System',wifiConfig:'WiFi Config',nrlConfig:'NRL Config',fmoConfig:'FMO Config',audioSettings:'Audio Settings',mediaConfig:'Media / Nanny',aprsConfig:'APRS',signalingConfig:'Signaling / CTCSS',serialGpsConfig:'Serial / GPS Config',firmwareUpdate:'Firmware Update',batteryConfig:'Battery',sensorStatus:'Sensors',radioConfig:'RF Module',backHome:'← Back to home',fmoHeadline:'FMO-V4 Link',fmoIntro:'Servers are discovered automatically via APRS-IS (usually within minutes). An FMO identity certificate is not a TLS certificate; all three JSON files must belong to the same identity.',fmoLink:'Link & Transmit',fmoConnect:'Connect to the selected FMO server',fmoTransmit:'Switch PTT/SQL mic uplink to FMO',fmoFavTitle:'Favorite Servers',fmoFavEmpty:'No favorites yet: tap ☆ in the server list below; tap Select or a favorite name to switch servers.',fmoSrvTitle:'Servers',fmoColName:'Name',fmoColCall:'Callsign',fmoColOnline:'Online',fmoColSeen:'Last seen',fmoSrvEmpty:'Waiting for discovery…',fmoSearch:'Search name/callsign/host',fmoNoMatch:'No matching servers',fmoPrev:'Prev',fmoNext:'Next',stOff:'Disconnected',stConnecting:'Connecting…',stConnected:'Connected',stFailed:'Connect failed',btnSelect:'Select',btnRemove:'Remove'},zh:{language:'语言',configAp:'配置热点',stationIp:'联网地址',configApShort:'热点',stationIpShort:'联网',themeToggle:'切换主题',navDashboard:'概览',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'音频',navMore:'更多',navGroupConn:'网络连接',navGroupRadio:'电台与音频',navGroupSys:'外设与系统',wifiConfig:'WiFi配置',nrlConfig:'NRL配置',fmoConfig:'FMO配置',audioSettings:'音频设置',mediaConfig:'媒体/保姆',aprsConfig:'APRS',signalingConfig:'信令 / CTCSS',serialGpsConfig:'串口 / GPS 配置',firmwareUpdate:'固件升级',batteryConfig:'电池',sensorStatus:'传感器',radioConfig:'射频模块',backHome:'← 返回导航首页',fmoHeadline:'FMO‑V4 通联',fmoIntro:'服务器通过 APRS‑IS 自动发现（通常数分钟内出现）。FMO 身份证书不是 TLS 证书，三份 JSON 必须来自同一身份。',fmoLink:'连接与发射',fmoConnect:'连接所选 FMO 服务器',fmoTransmit:'将 PTT/SQL 麦克风上行切换到 FMO',fmoFavTitle:'收藏服务器',fmoFavEmpty:'暂无收藏：在下方服务器列表点 ☆ 添加；点“选择”或收藏名立即切换服务器。',fmoSrvTitle:'服务器列表',fmoColName:'名称',fmoColCall:'呼号',fmoColOnline:'在线',fmoColSeen:'最近上线',fmoSrvEmpty:'等待发现…',fmoSearch:'搜索 名称/呼号/host',fmoNoMatch:'无匹配服务器',fmoPrev:'上一页',fmoNext:'下一页',stOff:'未连接',stConnecting:'连接中…',stConnected:'已连接',stFailed:'连接失败',btnSelect:'选择',btnRemove:'移除'}};
+const fmoI18n={en:{language:'Language',configAp:'Config AP',stationIp:'Station IP',configApShort:'AP',stationIpShort:'STA',themeToggle:'Theme',navDashboard:'Overview',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'Audio',navMore:'More',navGroupConn:'Connectivity',navGroupRadio:'Radio & Audio',navGroupSys:'Peripherals & System',wifiConfig:'WiFi Config',nrlConfig:'NRL Config',fmoConfig:'FMO Config',dmrConfig:'DMR Config',audioSettings:'Audio Settings',mediaConfig:'Media / Nanny',aprsConfig:'APRS',signalingConfig:'Signaling / CTCSS',serialGpsConfig:'Serial / GPS Config',firmwareUpdate:'Firmware Update',batteryConfig:'Battery',sensorStatus:'Sensors',radioConfig:'RF Module',backHome:'← Back to home',fmoHeadline:'FMO-V4 Link',fmoIntro:'Servers are discovered automatically via APRS-IS (usually within minutes). An FMO identity certificate is not a TLS certificate; all three JSON files must belong to the same identity.',fmoLink:'Link & Transmit',fmoConnect:'Connect to the selected FMO server',fmoTransmit:'Switch PTT/SQL mic uplink to FMO',fmoFavTitle:'Favorite Servers',fmoFavEmpty:'No favorites yet: tap ☆ in the server list below; tap Select or a favorite name to switch servers.',fmoSrvTitle:'Servers',fmoColName:'Name',fmoColCall:'Callsign',fmoColOnline:'Online',fmoColSeen:'Last seen',fmoSrvEmpty:'Waiting for discovery…',fmoSearch:'Search name/callsign/host',fmoNoMatch:'No matching servers',fmoPrev:'Prev',fmoNext:'Next',stOff:'Disconnected',stConnecting:'Connecting…',stConnected:'Connected',stFailed:'Connect failed',btnSelect:'Select',btnRemove:'Remove'},zh:{language:'语言',configAp:'配置热点',stationIp:'联网地址',configApShort:'热点',stationIpShort:'联网',themeToggle:'切换主题',navDashboard:'概览',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'音频',navMore:'更多',navGroupConn:'网络连接',navGroupRadio:'电台与音频',navGroupSys:'外设与系统',wifiConfig:'WiFi配置',nrlConfig:'NRL配置',fmoConfig:'FMO配置',dmrConfig:'DMR配置',audioSettings:'音频设置',mediaConfig:'媒体/保姆',aprsConfig:'APRS',signalingConfig:'信令 / CTCSS',serialGpsConfig:'串口 / GPS 配置',firmwareUpdate:'固件升级',batteryConfig:'电池',sensorStatus:'传感器',radioConfig:'射频模块',backHome:'← 返回导航首页',fmoHeadline:'FMO‑V4 通联',fmoIntro:'服务器通过 APRS‑IS 自动发现（通常数分钟内出现）。FMO 身份证书不是 TLS 证书，三份 JSON 必须来自同一身份。',fmoLink:'连接与发射',fmoConnect:'连接所选 FMO 服务器',fmoTransmit:'将 PTT/SQL 麦克风上行切换到 FMO',fmoFavTitle:'收藏服务器',fmoFavEmpty:'暂无收藏：在下方服务器列表点 ☆ 添加；点“选择”或收藏名立即切换服务器。',fmoSrvTitle:'服务器列表',fmoColName:'名称',fmoColCall:'呼号',fmoColOnline:'在线',fmoColSeen:'最近上线',fmoSrvEmpty:'等待发现…',fmoSearch:'搜索 名称/呼号/host',fmoNoMatch:'无匹配服务器',fmoPrev:'上一页',fmoNext:'下一页',stOff:'未连接',stConnecting:'连接中…',stConnected:'已连接',stFailed:'连接失败',btnSelect:'选择',btnRemove:'移除'}};
 function fmoLang(){const s=localStorage.getItem('nrl_lang');if(s==='zh'||s==='en')return s;return navigator.language&&navigator.language.toLowerCase().startsWith('zh')?'zh':'en';}
 function fmoApply(l){document.documentElement.lang=l==='zh'?'zh-CN':'en';document.querySelectorAll('input[name="lang"]').forEach(r=>{r.checked=r.value===l;});document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(fmoI18n[l]&&fmoI18n[l][k])el.textContent=fmoI18n[l][k];});document.querySelectorAll('[data-i18n-ph]').forEach(el=>{const k=el.getAttribute('data-i18n-ph');if(fmoI18n[l]&&fmoI18n[l][k])el.placeholder=fmoI18n[l][k];});const h=document.querySelector('h1');if(h)document.title=h.textContent;}
 document.querySelectorAll('input[name="lang"]').forEach(r=>{r.addEventListener('change',()=>{localStorage.setItem('nrl_lang',r.value);fmoApply(r.value);});});
@@ -2541,6 +2544,9 @@ static esp_err_t handleSaveAprs(httpd_req_t *req)
     }
     if (ok && s_server.hasArg("aprs_fwd_nrl_rf_present")) {
         ok = APRS_SERVICE_SetFwdEnabled(APRS_FWD_NRL_TO_RF, s_server.hasArg("aprs_fwd_nrl_rf"));
+    }
+    if (ok && s_server.hasArg("aprs_callsign")) {
+        ok = APRS_SERVICE_SetCallsign(s_server.arg("aprs_callsign").c_str());
     }
     if (ok && s_server.hasArg("aprs_server")) {
         unsigned long port = 14580UL;
@@ -4216,6 +4222,33 @@ static esp_err_t handleApiStatus(httpd_req_t *req)
     cJSON_AddStringToObject(root, "version", NRL_FIRMWARE_VERSION);
     cJSON_AddStringToObject(root, "callsign", cfg ? cfg->callsign : "");
     cJSON_AddNumberToObject(root, "callsign_ssid", cfg ? cfg->callsign_ssid : 0);
+    {
+        char active_cs[32] = {};
+        const CommMode cm_now = COMM_MODE_Get();
+        if (cm_now == COMM_MODE_DMR) {
+            DmrConfig dc = {};
+            DMR_GetConfig(&dc);
+            if (dc.callsign[0] != '\0') {
+                snprintf(active_cs, sizeof(active_cs), "%s", dc.callsign);
+            } else if (dc.dmr_id != 0u) {
+                snprintf(active_cs, sizeof(active_cs), "DMR %lu", static_cast<unsigned long>(dc.dmr_id));
+            } else {
+                snprintf(active_cs, sizeof(active_cs), "DMR");
+            }
+        } else if (cm_now == COMM_MODE_FMO) {
+            FmoIdentityStatus fmo_id = {};
+            if (FMO_CERT_GetStatus(&fmo_id) == ESP_OK && fmo_id.callsign[0] != '\0') {
+                snprintf(active_cs, sizeof(active_cs), "%s", fmo_id.callsign);
+            } else {
+                snprintf(active_cs, sizeof(active_cs), "FMO");
+            }
+        } else {
+            snprintf(active_cs, sizeof(active_cs), "%s-%u",
+                     (cfg && cfg->callsign[0] != '\0') ? cfg->callsign : "---",
+                     cfg ? static_cast<unsigned>(cfg->callsign_ssid) : 0u);
+        }
+        cJSON_AddStringToObject(root, "active_callsign", active_cs);
+    }
     cJSON_AddStringToObject(root, "ap_ip", ap_ip_buf);
     cJSON_AddBoolToObject(root, "ap_active", nrlWifiApIsActive());
     cJSON_AddStringToObject(root, "ap_ssid", buildApSsid().c_str());
@@ -4240,6 +4273,18 @@ static esp_err_t handleApiStatus(httpd_req_t *req)
                                                            : fmo_cfg.server.host);
     cJSON_AddNumberToObject(root, "uptime_s",
                             static_cast<double>(esp_timer_get_time() / 1000000LL));
+    cJSON_AddStringToObject(root, "comm_mode", COMM_MODE_Name(COMM_MODE_Get()));
+    DmrConfig dmr_cfg = {};
+    DmrLinkStatus dmr_st = {};
+    DMR_GetConfig(&dmr_cfg);
+    DMR_GetLinkStatus(&dmr_st);
+    cJSON_AddBoolToObject(root, "dmr_active", dmr_st.active);
+    cJSON_AddBoolToObject(root, "dmr_connected", dmr_st.connected);
+    cJSON_AddStringToObject(root, "dmr_state", dmr_st.state_text);
+    cJSON_AddStringToObject(root, "dmr_host", dmr_cfg.host);
+    cJSON_AddNumberToObject(root, "dmr_tg", static_cast<double>(dmr_cfg.tg_id));
+    cJSON_AddNumberToObject(root, "dmr_slot", static_cast<double>(dmr_cfg.slot));
+    cJSON_AddNumberToObject(root, "dmr_cc", static_cast<double>(dmr_cfg.color_code));
     cJSON_AddNumberToObject(root, "heap_free",
                             static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     cJSON_AddNumberToObject(root, "psram_free",
@@ -4249,7 +4294,10 @@ static esp_err_t handleApiStatus(httpd_req_t *req)
                           NRL_BOARD_IS_GEZIPAI_FAMILY || batt_mv > 0);
     cJSON *feats = cJSON_AddObjectToObject(root, "features");
     if (feats != nullptr) {
-        cJSON_AddBoolToObject(feats, "fmo", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO));
+        const CommMode cm = COMM_MODE_Get();
+        cJSON_AddBoolToObject(feats, "nrl", cm == COMM_MODE_NRL);
+        cJSON_AddBoolToObject(feats, "dmr", cm == COMM_MODE_DMR);
+        cJSON_AddBoolToObject(feats, "fmo", cm == COMM_MODE_FMO);
         cJSON_AddBoolToObject(feats, "aprs", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS));
         cJSON_AddBoolToObject(feats, "signaling", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING));
         cJSON_AddBoolToObject(feats, "media", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA));
@@ -4323,7 +4371,8 @@ static esp_err_t handleApiFeatures(httpd_req_t *req)
     const std::string name = s_server.arg("feature");
     const bool enabled = (s_server.arg("enabled") == "1" || s_server.arg("enabled") == "true");
     uint32_t bit = 0u;
-    if (name == "fmo") bit = PORTAL_FEAT_FMO;
+    if (name == "dmr") bit = PORTAL_FEAT_DMR;
+    else if (name == "fmo") bit = PORTAL_FEAT_FMO;
     else if (name == "aprs") bit = PORTAL_FEAT_APRS;
     else if (name == "signaling") bit = PORTAL_FEAT_SIGNALING;
     else if (name == "media") bit = PORTAL_FEAT_MEDIA;
@@ -4335,10 +4384,11 @@ static esp_err_t handleApiFeatures(httpd_req_t *req)
         return ESP_OK;
     }
     const bool ok = WifiConfigPortal_SetFeatureEnabled(bit, enabled);
-    char body[192];
+    char body[224];
     snprintf(body, sizeof(body),
-             "{\"ok\":%s,\"features\":{\"fmo\":%s,\"aprs\":%s,\"signaling\":%s,\"media\":%s,\"serial\":%s}}",
+             "{\"ok\":%s,\"features\":{\"dmr\":%s,\"fmo\":%s,\"aprs\":%s,\"signaling\":%s,\"media\":%s,\"serial\":%s}}",
              ok ? "true" : "false",
+             WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_DMR) ? "true" : "false",
              WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO) ? "true" : "false",
              WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_APRS) ? "true" : "false",
              WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SIGNALING) ? "true" : "false",
@@ -4346,6 +4396,533 @@ static esp_err_t handleApiFeatures(httpd_req_t *req)
              WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL) ? "true" : "false");
     s_server.sendHeader("Cache-Control", "no-store");
     s_server.send(ok ? 200 : 500, "application/json; charset=utf-8", body);
+    return ESP_OK;
+}
+
+static esp_err_t handleApiCommMode(httpd_req_t *req)
+{
+    s_server.bind(req);
+    if (!s_server.bindPost(req)) {
+        s_server.send(400, "application/json; charset=utf-8",
+                      "{\"ok\":false,\"error\":\"form parse failed\"}");
+        return ESP_OK;
+    }
+    const std::string m = s_server.arg("mode");
+    CommMode target = COMM_MODE_COUNT;
+    if (m == "nrl" || m == "NRL") target = COMM_MODE_NRL;
+    else if (m == "fmo" || m == "FMO") target = COMM_MODE_FMO;
+    else if (m == "dmr" || m == "DMR") target = COMM_MODE_DMR;
+    if (target == COMM_MODE_COUNT) {
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(400, "application/json; charset=utf-8",
+                      "{\"ok\":false,\"error\":\"invalid mode\"}");
+        return ESP_OK;
+    }
+    const bool ok = COMM_MODE_Set(target, true);
+    const CommMode cur = COMM_MODE_Get();
+    char body[224];
+    snprintf(body, sizeof(body),
+             "{\"ok\":%s,\"comm_mode\":\"%s\",\"features\":{\"nrl\":%s,\"dmr\":%s,\"fmo\":%s}}",
+             ok ? "true" : "false",
+             COMM_MODE_Name(cur),
+             cur == COMM_MODE_NRL ? "true" : "false",
+             cur == COMM_MODE_DMR ? "true" : "false",
+             cur == COMM_MODE_FMO ? "true" : "false");
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(ok ? 200 : 500, "application/json; charset=utf-8", body);
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrPage(httpd_req_t *req)
+{
+    s_server.bind(req);
+    static const char kDmrHtml[] = R"HTML(<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DMR AMBE+2 · NRL-ESP32</title>
+<script>(function(){var t=localStorage.getItem('nrl_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)t='dark';if(t==='dark')document.documentElement.dataset.theme='dark';})();</script>
+<link rel="stylesheet" href="/portal.css?v={{VERSION}}-v3">
+<style>
+.dmr-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dmr-stat{font-size:13px;line-height:1.7;white-space:pre-line;word-break:break-word}
+.dmr-ptt{min-width:160px;font-weight:700}
+.dmr-ptt.tx{background:#dc2626!important;color:#fff!important}
+.dmr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.dmr-field{display:flex;flex-direction:column;gap:4px}
+.dmr-field label{font-size:12px;color:var(--muted);font-weight:500}
+label.dmr-check{display:inline-flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-size:13px;font-weight:500}
+.dmr-chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.dmr-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--ink);font-size:12.5px;cursor:pointer}
+.dmr-chip.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.dmr-chip-del{margin-left:2px;padding:0 5px;border:0;background:transparent;color:var(--muted);font-size:14px;line-height:1;cursor:pointer}
+.dmr-chip-del:hover{color:var(--danger)}
+.dmr-add-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dmr-add-row input,.dmr-add-row select{flex:1 1 130px;min-width:110px}
+</style></head><body><div class="app-shell">
+<aside class="sidebar" id="app-sidebar" aria-label="Navigation">
+<div class="sidebar-brand"><a class="brand-link" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/></svg></span><span class="brand-text"><strong>NRL-ESP32</strong><span class="brand-ver mono">v{{VERSION}}</span></span></a><button type="button" class="icon-only mobile-only" id="sidebar-close" aria-label="Close menu">&times;</button></div>
+<nav class="sidebar-nav" id="sidebar-nav">{{SIDEBAR_NAV}}</nav>
+<div class="sidebar-footer"><button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme"><span class="theme-icon" aria-hidden="true">◐</span><span data-i18n="themeToggle">Theme</span></button><div id="language-select" class="lang-segmented" role="radiogroup"><label><input type="radio" name="lang" value="en"><span>EN</span></label><label><input type="radio" name="lang" value="zh"><span>中文</span></label></div></div>
+</aside>
+<div class="drawer-backdrop" id="drawer-backdrop"></div>
+<div class="app-main">
+<header class="app-header">
+<div class="header-left"><button type="button" class="icon-only mobile-only" id="sidebar-open" aria-label="Open menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button><span class="header-brand mobile-only">NRL-ESP32</span><span class="pill">DMR AMBE+2</span></div>
+<div class="header-right"><span class="ip-chip mono"><span data-i18n="configApShort">AP</span> {{AP_IP}}</span><span class="ip-chip mono"><span data-i18n="stationIpShort">STA</span> {{STA_IP}}</span><button type="button" class="icon-only mobile-only" id="theme-toggle-mobile" aria-label="Toggle theme">◐</button></div>
+</header>
+<main class="app-content">
+<div class="page-head"><div><h1>DMR 通联 (xombe AMBE+2)</h1><p class="sub">基于内置开源 xombe AMBE+2 编解码与 Homebrew MMDVM 协议，与 NRL / FMO 三模式互斥运行。</p></div></div>
+<section class="panel"><div class="section-head"><h2>通联状态与控制</h2><span class="hint mono" id="dmr_state">加载中…</span></div>
+<div class="dmr-row" style="margin-bottom:10px">
+  <button type="button" class="btn-small dmr-ptt" id="btn_ptt" onpointerdown="dmrPtt(1)" onpointerup="dmrPtt(0)" onpointercancel="dmrPtt(0)" onpointerleave="dmrPtt(0)">按住测试 DMR 发射</button>
+  <button type="button" class="btn-small" onclick="dmrTg4000()">断组 (TG 4000)</button>
+  <button type="button" class="btn-small" onclick="dmrBench()">实机跑分测试</button>
+</div>
+<div class="mono dmr-stat" id="dmr_live">等待状态…</div>
+<div class="mono hint" id="dmr_bench_out" style="margin-top:6px"></div>
+</section>
+<section class="panel"><div class="section-head"><h2>DMR 服务器列表</h2><span class="hint">内置 BrandMeister 4602 与 NRL DMR，各服务器独立保存密码，点击即带密码切换（同步至屏幕菜单）</span></div>
+<div class="dmr-chips" id="dmr_srv_list"><span class="hint">加载中…</span></div>
+<div class="dmr-add-row">
+  <input id="add_srv_name" maxlength="24" placeholder="名称（如 BM 4601）">
+  <input id="add_srv_host" maxlength="64" placeholder="服务器地址（如 4601.master.brandmeister.network）">
+  <input id="add_srv_port" type="number" min="1" max="65535" value="62031" style="flex:0 0 92px" placeholder="端口">
+  <input id="add_srv_pass" type="password" maxlength="48" placeholder="服务器密码">
+  <button type="button" class="btn-small" onclick="addDmrSrv()">+ 添加/更新服务器</button>
+</div>
+</section>
+<section class="panel"><div class="section-head"><h2>DMR 群组预设 (TG / PC)</h2><span class="hint">内置 TG91 / 46001 / 46025 / 4601，可添加自定义组并在屏幕菜单中按键切换</span></div>
+<div class="dmr-chips" id="dmr_tg_list"><span class="hint">加载中…</span></div>
+<div class="dmr-add-row">
+  <input id="add_tg_id" type="number" min="1" max="16777215" placeholder="群组/私人 ID（如 46002 或 9990）">
+  <select id="add_tg_priv" style="flex:0 0 110px"><option value="0">群呼 (TG)</option><option value="1">个呼 (PC)</option></select>
+  <input id="add_tg_name" maxlength="20" placeholder="备注名（可选，如 广东 / 鹦鹉）">
+  <button type="button" class="btn-small" onclick="addDmrTg()">+ 添加群组</button>
+  <button type="button" class="btn-small" onclick="quickTg(9990,1)">9990 回声测试</button>
+</div>
+</section>
+<section class="panel"><div class="section-head"><h2>Homebrew MMDVM 服务器与参数</h2><span class="hint">支持 BrandMeister / HBlink / FreeDMR（UDP 62031）</span></div>
+<form id="dmr_form"><div class="dmr-grid">
+  <div class="dmr-field"><label for="f_call">DMR 呼号 (独立呼号)</label><input name="callsign" id="f_call" maxlength="8" placeholder="BH4XXX"></div>
+  <div class="dmr-field"><label for="f_id">DMR ID (7位个人数字ID)</label><input name="dmr_id" id="f_id" type="number" min="0" max="16777215" placeholder="460xxxx"></div>
+  <div class="dmr-field"><label for="f_essid">ESSID (0-99，拼接为9位中继ID)</label><input name="essid" id="f_essid" type="number" min="0" max="99"></div>
+  <div class="dmr-field"><label for="f_host">服务器地址 (Host)</label><input name="host" id="f_host" placeholder="4602.master.brandmeister.network"></div>
+  <div class="dmr-field"><label for="f_port">端口 (Port)</label><input name="port" id="f_port" type="number" min="1" max="65535"></div>
+  <div class="dmr-field"><label for="f_pass">热点密码 (Hotspot Security)</label><input name="password" id="f_pass" type="password" placeholder="passw0rd"></div>
+  <div class="dmr-field"><label for="f_tg">目标群组 / 私人ID (TG / PC)</label><input name="tg_id" id="f_tg" type="number" min="1" max="16777215"></div>
+  <div class="dmr-field"><label for="f_priv">呼叫类型</label><select name="private_call" id="f_priv"><option value="0">群呼 (Group TG)</option><option value="1">个呼 (Private / 9990回声测试)</option></select></div>
+  <div class="dmr-field"><label for="f_slot">时隙 (Timeslot)</label><select name="slot" id="f_slot"><option value="2">TS2 (热点默认)</option><option value="1">TS1</option></select></div>
+  <div class="dmr-field"><label for="f_cc">色码 (Color Code 1-15)</label><input name="color_code" id="f_cc" type="number" min="1" max="15"></div>
+  <div class="dmr-field"><label for="f_opt">RPTO 选项（可选，如静态组）</label><input name="options" id="f_opt" placeholder="留空即可"></div>
+  <div class="dmr-field"><label for="f_rxf">接收频率 (Hz)</label><input name="rx_freq_hz" id="f_rxf" type="number"></div>
+  <div class="dmr-field"><label for="f_txf">发射频率 (Hz)</label><input name="tx_freq_hz" id="f_txf" type="number"></div>
+</div>
+<div class="dmr-row" style="margin-top:8px">
+  <label class="dmr-check"><input type="checkbox" name="ns_enabled" id="f_ns" value="1"><span>启用 xombe 内置降噪 (NS)</span></label>
+  <label class="dmr-check"><input type="checkbox" name="open_quant" id="f_openq" value="1"><span>开环量化（更低 CPU，默认闭环音质更佳）</span></label>
+</div>
+<div class="dmr-row" style="margin-top:12px">
+  <button type="submit" class="btn-small">保存 DMR 配置</button>
+</div></form></section>
+<section class="panel"><div class="section-head"><h2>呼号数据库 (RadioID 离线库 + 在线缓存)</h2><span class="hint mono" id="dmr_dir_stat">加载中…</span></div>
+<p class="hint" style="margin:0 0 8px">本地 LittleFS 存精简区域二进制库（0 KB 常驻内存、&lt;1 ms 二分查找），未命中的全球 DMR ID 会自动后台联网查询并永久缓存在本机（最多 512 条）。</p>
+<div class="dmr-add-row" style="margin-bottom:8px">
+  <select id="dir_scope" style="flex:0 0 210px"><option value="cn">中国 + 港澳台（约 1.8 万条 / ~211 KB）</option><option value="asia">全亚洲 4xxxxxx（约 2.7 万条 / ~313 KB）</option></select>
+  <button type="button" class="btn-small" id="btn_dir_sync" onclick="syncDmrDir()">一键在线同步呼号库</button>
+  <button type="button" class="btn-small" onclick="clearDmrDir()">清空本地库</button>
+</div>
+<div class="dmr-add-row">
+  <input id="dir_test_id" type="number" min="1" max="16777215" placeholder="输入 DMR ID 查询呼号（如 4600552）">
+  <button type="button" class="btn-small" onclick="lookupDmrId()">查询呼号</button>
+  <span class="mono hint" id="dir_lookup_out"></span>
+</div>
+</section>
+</main></div>
+<nav class="bottom-nav" aria-label="Quick navigation"><a href="/"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span data-i18n="navDashboard">Overview</span></a><a href="/wifi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg><span data-i18n="navWifi">Wi-Fi</span></a><a href="/nrl"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/></svg><span data-i18n="navNrl">NRL</span></a><a href="/audio"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span data-i18n="navAudio">Audio</span></a><button type="button" id="bottom-more" aria-label="More"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg><span data-i18n="navMore">More</span></button></nav>
+</div><script>
+const dmrI18n={en:{configApShort:'AP',stationIpShort:'STA',themeToggle:'Theme',navDashboard:'Overview',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'Audio',navMore:'More',navGroupConn:'Connectivity',navGroupRadio:'Radio & Audio',navGroupSys:'Peripherals & System',wifiConfig:'WiFi Config',nrlConfig:'NRL Config',fmoConfig:'FMO Config',dmrConfig:'DMR Config',audioSettings:'Audio Settings',mediaConfig:'Media / Nanny',aprsConfig:'APRS',signalingConfig:'Signaling / CTCSS',serialGpsConfig:'Serial / GPS Config',firmwareUpdate:'Firmware Update',batteryConfig:'Battery',sensorStatus:'Sensors',radioConfig:'RF Module'},zh:{configApShort:'热点',stationIpShort:'联网',themeToggle:'切换主题',navDashboard:'概览',navWifi:'Wi-Fi',navNrl:'NRL',navAudio:'音频',navMore:'更多',navGroupConn:'网络连接',navGroupRadio:'电台与音频',navGroupSys:'外设与系统',wifiConfig:'WiFi配置',nrlConfig:'NRL配置',fmoConfig:'FMO配置',dmrConfig:'DMR配置',audioSettings:'音频设置',mediaConfig:'媒体/保姆',aprsConfig:'APRS',signalingConfig:'信令 / CTCSS',serialGpsConfig:'串口 / GPS 配置',firmwareUpdate:'固件升级',batteryConfig:'电池',sensorStatus:'传感器',radioConfig:'射频模块'}};
+function dmrLang(){const s=localStorage.getItem('nrl_lang');if(s==='zh'||s==='en')return s;return navigator.language&&navigator.language.toLowerCase().startsWith('zh')?'zh':'en';}
+function dmrApplyLang(l){document.documentElement.lang=l==='zh'?'zh-CN':'en';document.querySelectorAll('input[name="lang"]').forEach(r=>{r.checked=r.value===l;});document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(dmrI18n[l]&&dmrI18n[l][k])el.textContent=dmrI18n[l][k];});}
+document.querySelectorAll('input[name="lang"]').forEach(r=>{r.addEventListener('change',()=>{localStorage.setItem('nrl_lang',r.value);dmrApplyLang(r.value);});});
+dmrApplyLang(dmrLang());
+function dmrToggleTheme(){const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('nrl_theme',n);}catch(_){}}
+['theme-toggle','theme-toggle-mobile'].forEach(id=>{const b=document.getElementById(id);if(b)b.onclick=dmrToggleTheme;});
+function dmrSidebar(o){const sb=document.getElementById('app-sidebar'),bd=document.getElementById('drawer-backdrop');if(sb)sb.classList.toggle('open',!!o);if(bd)bd.classList.toggle('open',!!o);}
+['sidebar-open','bottom-more'].forEach(id=>{const b=document.getElementById(id);if(b)b.onclick=()=>dmrSidebar(true);});
+['sidebar-close','drawer-backdrop'].forEach(id=>{const b=document.getElementById(id);if(b)b.onclick=()=>dmrSidebar(false);});
+let dmrLoaded=false, pttDown=false;
+async function postU(url,obj){const r=await fetch(url,{method:'POST',body:new URLSearchParams(obj),cache:'no-store'});return r.json();}
+function renderDmrPresets(j){
+  const curHost=(j.config&&j.config.host||'').toLowerCase(), curPort=j.config?j.config.port:62031;
+  const sbox=document.getElementById('dmr_srv_list');
+  if(sbox && Array.isArray(j.servers)){
+    sbox.innerHTML='';
+    j.servers.forEach(s=>{
+      const act=(s.host||'').toLowerCase()===curHost && Number(s.port)===Number(curPort);
+      const wrap=document.createElement('span');wrap.className='dmr-chip'+(act?' active':'');
+      const txt=document.createElement('span');txt.textContent=(s.name?s.name+' · ':'')+s.host+(s.port&&s.port!==62031?':'+s.port:'');
+      wrap.appendChild(txt);
+      wrap.onclick=()=>selectDmrSrv(s.index,s.host,s.port,s.password);
+      if(!s.builtin){
+        const del=document.createElement('button');del.type='button';del.className='dmr-chip-del';del.textContent='×';del.title='删除';
+        del.onclick=e=>{e.stopPropagation();removeDmrPreset('server',s.index);};
+        wrap.appendChild(del);
+      }
+      sbox.appendChild(wrap);
+    });
+  }
+  const curTg=j.config?Number(j.config.tg_id):0, curPriv=!!(j.config&&j.config.private_call);
+  const tbox=document.getElementById('dmr_tg_list');
+  if(tbox && Array.isArray(j.tgs)){
+    tbox.innerHTML='';
+    j.tgs.forEach(t=>{
+      const act=Number(t.tg_id)===curTg && !!t.private_call===curPriv;
+      const wrap=document.createElement('span');wrap.className='dmr-chip'+(act?' active':'');
+      const prefix=t.private_call?'PC ':'TG ';
+      const lbl=t.name && t.name!==(prefix+t.tg_id) ? `${prefix}${t.tg_id} (${t.name})` : `${prefix}${t.tg_id}`;
+      const txt=document.createElement('span');txt.textContent=lbl;
+      wrap.appendChild(txt);
+      wrap.onclick=()=>quickTg(t.tg_id,t.private_call?1:0);
+      if(!t.builtin){
+        const del=document.createElement('button');del.type='button';del.className='dmr-chip-del';del.textContent='×';del.title='删除';
+        del.onclick=e=>{e.stopPropagation();removeDmrPreset('tg',t.index);};
+        wrap.appendChild(del);
+      }
+      tbox.appendChild(wrap);
+    });
+  }
+}
+async function refreshDmr(){try{const r=await fetch('/dmr/status',{cache:'no-store'}),j=await r.json();
+  document.getElementById('dmr_state').textContent=`模式:${j.comm_mode} | 状态:${j.state} | 中继ID:${j.repeater_id||'-'}`;
+  const rxWho=j.rx_callsign?`${j.rx_callsign} (${j.rx_src_id})`:('ID '+j.rx_src_id);
+  const live=`连接:${j.connected?'在线':'未连'}  收:${j.receiving?(rxWho+' -> '+(j.rx_private?'PC':'TG')+' '+j.rx_dst_id+' TS'+j.rx_slot):'空闲'}  发:${j.transmitting?'发射中':'空闲'}\n帧统计: RX=${j.rx_frames} (丢包补偿=${j.rx_lost})  TX=${j.tx_frames}\nxombe 耗时: 编码=${(j.enc_last_us/1000).toFixed(2)}ms (峰值${(j.enc_max_us/1000).toFixed(2)}ms)  解码=${(j.dec_last_us/1000).toFixed(2)}ms (峰值${(j.dec_max_us/1000).toFixed(2)}ms)`;
+  document.getElementById('dmr_live').textContent=live;
+  document.getElementById('btn_ptt').classList.toggle('tx',!!j.transmitting);
+  if(j.directory){const d=j.directory;const sc=d.db_scope===1?'全亚洲':'中国+港澳台';const el=document.getElementById('dmr_dir_stat');const b=document.getElementById('btn_dir_sync');if(el)el.textContent=d.updating?`同步中: 已下载 ${d.progress_kb} KB / 已匹配 ${d.matched_count} 条…`:`本地库: ${d.db_count} 条 (${sc}) | 缓存: ${d.cache_count} 条 | ${d.status}`;if(b)b.disabled=!!d.updating;}
+  renderDmrPresets(j);
+  if(!dmrLoaded && j.config){const c=j.config;f_call.value=c.callsign||'';f_host.value=c.host||'';f_port.value=c.port||62031;f_pass.value=c.password||'';f_id.value=c.dmr_id||0;f_essid.value=c.essid||0;f_tg.value=c.tg_id||46001;f_priv.value=c.private_call?'1':'0';f_slot.value=String(c.slot||2);f_cc.value=c.color_code||1;f_opt.value=c.options||'';f_rxf.value=c.rx_freq_hz||438500000;f_txf.value=c.tx_freq_hz||438500000;f_ns.checked=!!c.ns_enabled;f_openq.checked=!!c.open_quant;dmrLoaded=true;}
+}catch(e){}}
+dmr_form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(dmr_form);const obj={};fd.forEach((v,k)=>obj[k]=v);obj.ns_enabled=f_ns.checked?'1':'0';obj.open_quant=f_openq.checked?'1':'0';const j=await postU('/dmr/config',obj);alert(j.ok?'DMR 配置已保存':'保存失败');dmrLoaded=false;refreshDmr();};
+async function selectDmrSrv(idx,host,port,pass){f_host.value=host;f_port.value=String(port||62031);if(pass!==undefined)f_pass.value=pass;await postU('/dmr/presets',{kind:'server',action:'select',index:String(idx)});dmrLoaded=false;refreshDmr();}
+async function addDmrSrv(){const host=add_srv_host.value.trim(),port=add_srv_port.value.trim()||'62031',name=add_srv_name.value.trim(),password=add_srv_pass.value;if(!host){alert('请输入服务器地址');return;}const j=await postU('/dmr/presets',{kind:'server',action:'add',name,host,port,password});if(!j.ok){alert('添加失败（最多6个自定义服务器）');return;}add_srv_name.value='';add_srv_host.value='';add_srv_pass.value='';refreshDmr();}
+async function addDmrTg(){const tg=add_tg_id.value.trim(),priv=add_tg_priv.value,name=add_tg_name.value.trim();if(!tg){alert('请输入群组或私人 ID');return;}const j=await postU('/dmr/presets',{kind:'tg',action:'add',tg_id:tg,private_call:priv,name});if(!j.ok){alert('添加失败（ID 无效或已满 12 个自定义组）');return;}add_tg_id.value='';add_tg_name.value='';refreshDmr();}
+async function removeDmrPreset(kind,index){await postU('/dmr/presets',{kind,action:'remove',index:String(index)});refreshDmr();}
+async function quickTg(tg,priv){f_tg.value=tg;f_priv.value=String(priv);await postU('/dmr/config',{tg_id:String(tg),private_call:String(priv)});refreshDmr();}
+async function dmrPtt(on){if(on===pttDown)return;pttDown=!!on;await postU('/dmr/ptt',{ptt:on?'1':'0'});refreshDmr();}
+async function dmrTg4000(){const j=await postU('/dmr/ptt',{action:'tg4000'});alert(j.ok?'已发送 TG 4000 断组指令':'需先处于 DMR 在线状态');}
+async function syncDmrDir(){const sc=document.getElementById('dir_scope').value;const j=await postU('/dmr/dir/update',{scope:sc});if(!j.ok)alert('无法启动同步（可能正在同步或未联网）');refreshDmr();}
+async function clearDmrDir(){if(!confirm('确认清空本地 DMR 呼号库与缓存？'))return;await postU('/dmr/dir/update',{action:'clear'});refreshDmr();}
+async function lookupDmrId(){const id=document.getElementById('dir_test_id').value.trim();const out=document.getElementById('dir_lookup_out');if(!id){out.textContent='请输入 ID';return;}const r=await fetch('/dmr/dir/lookup?id='+encodeURIComponent(id),{cache:'no-store'});const j=await r.json();if(j.found){out.textContent=`${j.id} -> ${j.callsign}`;}else{out.textContent='本地未命中，已后台联网查询，请 1 秒后再点一次查询';}}
+async function dmrBench(){const el=document.getElementById('dmr_bench_out');el.textContent='正在运行 50 帧 (1秒语音) xombe AMBE+2 编解码实机测试…';const j=await postU('/dmr/bench',{});el.textContent=j.ok?`实机实测 (${j.frames}帧, ${j.open_quant?'开环':'闭环'}): 编码均值 ${(j.enc_avg_us/1000).toFixed(2)}ms (峰值 ${(j.enc_max_us/1000).toFixed(2)}ms, 占单核 ${(j.enc_avg_us/200).toFixed(1)}%) | 解码均值 ${(j.dec_avg_us/1000).toFixed(2)}ms (峰值 ${(j.dec_max_us/1000).toFixed(2)}ms, 占单核 ${(j.dec_avg_us/200).toFixed(1)}%)`:'跑分失败';}
+refreshDmr();setInterval(refreshDmr,1500);
+</script></body></html>)HTML";
+    std::string html(kDmrHtml);
+    char ip_buf[16] = {};
+    nrlIpToString(nrlWifiApIp(), ip_buf, sizeof(ip_buf));
+    replaceFmoToken(html, "{{AP_IP}}", ip_buf);
+    const uint32_t sta_ip = nrlNetworkIp();
+    if (sta_ip != 0u) {
+        nrlIpToString(sta_ip, ip_buf, sizeof(ip_buf));
+    } else {
+        snprintf(ip_buf, sizeof(ip_buf), "not connected");
+    }
+    replaceFmoToken(html, "{{STA_IP}}", ip_buf);
+    replaceFmoToken(html, "{{VERSION}}", NRL_FIRMWARE_VERSION);
+    replaceFmoToken(html, "{{SIDEBAR_NAV}}", WifiConfigPortalView_BuildSidebarNav("/dmr"));
+    sendChunkedHtml(200, html);
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrStatus(httpd_req_t *req)
+{
+    s_server.bind(req);
+    DmrConfig cfg = {};
+    DmrLinkStatus st = {};
+    DMR_GetConfig(&cfg);
+    DMR_GetLinkStatus(&st);
+
+    cJSON *root = cJSON_CreateObject();
+    if (root == nullptr) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+    }
+    cJSON_AddStringToObject(root, "comm_mode", COMM_MODE_Name(COMM_MODE_Get()));
+    cJSON_AddBoolToObject(root, "active", st.active);
+    cJSON_AddBoolToObject(root, "configured", st.configured);
+    cJSON_AddBoolToObject(root, "connected", st.connected);
+    cJSON_AddBoolToObject(root, "receiving", st.receiving);
+    cJSON_AddBoolToObject(root, "transmitting", st.transmitting);
+    cJSON_AddStringToObject(root, "state", st.state_text);
+    cJSON_AddNumberToObject(root, "repeater_id", static_cast<double>(st.repeater_id));
+    cJSON_AddNumberToObject(root, "rx_src_id", static_cast<double>(st.rx_src_id));
+    cJSON_AddStringToObject(root, "rx_callsign", st.rx_callsign);
+    cJSON_AddNumberToObject(root, "rx_dst_id", static_cast<double>(st.rx_dst_id));
+    cJSON_AddNumberToObject(root, "rx_slot", static_cast<double>(st.rx_slot));
+    cJSON_AddBoolToObject(root, "rx_private", st.rx_private);
+    cJSON_AddNumberToObject(root, "rx_frames", static_cast<double>(st.rx_frames));
+    cJSON_AddNumberToObject(root, "tx_frames", static_cast<double>(st.tx_frames));
+    cJSON_AddNumberToObject(root, "rx_lost", static_cast<double>(st.rx_lost));
+    cJSON_AddNumberToObject(root, "enc_last_us", static_cast<double>(st.enc_last_us));
+    cJSON_AddNumberToObject(root, "enc_max_us", static_cast<double>(st.enc_max_us));
+    cJSON_AddNumberToObject(root, "dec_last_us", static_cast<double>(st.dec_last_us));
+    cJSON_AddNumberToObject(root, "dec_max_us", static_cast<double>(st.dec_max_us));
+
+    cJSON *c = cJSON_AddObjectToObject(root, "config");
+    if (c != nullptr) {
+        cJSON_AddStringToObject(c, "callsign", cfg.callsign);
+        cJSON_AddStringToObject(c, "host", cfg.host);
+        cJSON_AddNumberToObject(c, "port", static_cast<double>(cfg.port));
+        cJSON_AddStringToObject(c, "password", cfg.password);
+        cJSON_AddNumberToObject(c, "dmr_id", static_cast<double>(cfg.dmr_id));
+        cJSON_AddNumberToObject(c, "essid", static_cast<double>(cfg.essid));
+        cJSON_AddNumberToObject(c, "tg_id", static_cast<double>(cfg.tg_id));
+        cJSON_AddBoolToObject(c, "private_call", cfg.private_call);
+        cJSON_AddNumberToObject(c, "slot", static_cast<double>(cfg.slot));
+        cJSON_AddNumberToObject(c, "color_code", static_cast<double>(cfg.color_code));
+        cJSON_AddNumberToObject(c, "rx_freq_hz", static_cast<double>(cfg.rx_freq_hz));
+        cJSON_AddNumberToObject(c, "tx_freq_hz", static_cast<double>(cfg.tx_freq_hz));
+        cJSON_AddStringToObject(c, "options", cfg.options);
+        cJSON_AddBoolToObject(c, "open_quant", cfg.open_quant);
+        cJSON_AddBoolToObject(c, "ns_enabled", cfg.ns_enabled);
+    }
+
+    DmrServerPreset srvs[DMR_SERVER_PRESET_MAX] = {};
+    const size_t srv_count = DMR_GetServerPresets(srvs, DMR_SERVER_PRESET_MAX);
+    cJSON *srv_arr = cJSON_AddArrayToObject(root, "servers");
+    for (size_t i = 0u; i < srv_count && srv_arr != nullptr; ++i) {
+        cJSON *it = cJSON_CreateObject();
+        if (it == nullptr) break;
+        cJSON_AddNumberToObject(it, "index", static_cast<double>(i));
+        cJSON_AddStringToObject(it, "name", srvs[i].name);
+        cJSON_AddStringToObject(it, "host", srvs[i].host);
+        cJSON_AddNumberToObject(it, "port", static_cast<double>(srvs[i].port));
+        cJSON_AddStringToObject(it, "password", srvs[i].password);
+        cJSON_AddBoolToObject(it, "builtin", srvs[i].builtin);
+        cJSON_AddItemToArray(srv_arr, it);
+    }
+
+    DmrTgPreset tgs[DMR_TG_PRESET_MAX] = {};
+    const size_t tg_count = DMR_GetTgPresets(tgs, DMR_TG_PRESET_MAX);
+    cJSON *tg_arr = cJSON_AddArrayToObject(root, "tgs");
+    for (size_t i = 0u; i < tg_count && tg_arr != nullptr; ++i) {
+        cJSON *it = cJSON_CreateObject();
+        if (it == nullptr) break;
+        cJSON_AddNumberToObject(it, "index", static_cast<double>(i));
+        cJSON_AddNumberToObject(it, "tg_id", static_cast<double>(tgs[i].tg_id));
+        cJSON_AddBoolToObject(it, "private_call", tgs[i].private_call);
+        cJSON_AddStringToObject(it, "name", tgs[i].name);
+        cJSON_AddBoolToObject(it, "builtin", tgs[i].builtin);
+        cJSON_AddItemToArray(tg_arr, it);
+    }
+
+    DmrDirStatus ds = {};
+    DMR_Dir_GetStatus(&ds);
+    cJSON *dir = cJSON_AddObjectToObject(root, "directory");
+    if (dir != nullptr) {
+        cJSON_AddNumberToObject(dir, "db_count", static_cast<double>(ds.db_count));
+        cJSON_AddNumberToObject(dir, "db_scope", static_cast<double>(ds.db_scope));
+        cJSON_AddNumberToObject(dir, "cache_count", static_cast<double>(ds.cache_count));
+        cJSON_AddBoolToObject(dir, "updating", ds.updating);
+        cJSON_AddNumberToObject(dir, "progress_kb", static_cast<double>(ds.progress_kb));
+        cJSON_AddNumberToObject(dir, "matched_count", static_cast<double>(ds.matched_count));
+        cJSON_AddStringToObject(dir, "status", ds.status_text);
+    }
+
+    char *body = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (body == nullptr) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+    }
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(200, "application/json; charset=utf-8", body);
+    cJSON_free(body);
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrConfig(httpd_req_t *req)
+{
+    s_server.bind(req);
+    if (!s_server.bindPost(req)) {
+        s_server.send(400, "application/json; charset=utf-8", "{\"ok\":false}");
+        return ESP_OK;
+    }
+    DmrConfig cfg = {};
+    DMR_GetConfig(&cfg);
+    unsigned long v = 0UL;
+    if (s_server.hasArg("callsign")) {
+        snprintf(cfg.callsign, sizeof(cfg.callsign), "%s", s_server.arg("callsign").c_str());
+    }
+    if (s_server.hasArg("host")) {
+        snprintf(cfg.host, sizeof(cfg.host), "%s", s_server.arg("host").c_str());
+    }
+    if (s_server.hasArg("port") && parseUIntArg(s_server.arg("port"), &v) && v >= 1UL && v <= 65535UL) {
+        cfg.port = static_cast<uint16_t>(v);
+    }
+    if (s_server.hasArg("password")) {
+        snprintf(cfg.password, sizeof(cfg.password), "%s", s_server.arg("password").c_str());
+    }
+    if (s_server.hasArg("dmr_id") && parseUIntArg(s_server.arg("dmr_id"), &v) && v <= 16777215UL) {
+        cfg.dmr_id = static_cast<uint32_t>(v);
+    }
+    if (s_server.hasArg("essid") && parseUIntArg(s_server.arg("essid"), &v) && v <= 99UL) {
+        cfg.essid = static_cast<uint8_t>(v);
+    }
+    if (s_server.hasArg("tg_id") && parseUIntArg(s_server.arg("tg_id"), &v) && v >= 1UL && v <= 16777215UL) {
+        cfg.tg_id = static_cast<uint32_t>(v);
+    }
+    if (s_server.hasArg("private_call")) {
+        cfg.private_call = (s_server.arg("private_call") == "1");
+    }
+    if (s_server.hasArg("slot") && parseUIntArg(s_server.arg("slot"), &v) && (v == 1UL || v == 2UL)) {
+        cfg.slot = static_cast<uint8_t>(v);
+    }
+    if (s_server.hasArg("color_code") && parseUIntArg(s_server.arg("color_code"), &v) && v >= 1UL && v <= 15UL) {
+        cfg.color_code = static_cast<uint8_t>(v);
+    }
+    if (s_server.hasArg("rx_freq_hz") && parseUIntArg(s_server.arg("rx_freq_hz"), &v) && v >= 10000000UL) {
+        cfg.rx_freq_hz = static_cast<uint32_t>(v);
+    }
+    if (s_server.hasArg("tx_freq_hz") && parseUIntArg(s_server.arg("tx_freq_hz"), &v) && v >= 10000000UL) {
+        cfg.tx_freq_hz = static_cast<uint32_t>(v);
+    }
+    if (s_server.hasArg("options")) {
+        snprintf(cfg.options, sizeof(cfg.options), "%s", s_server.arg("options").c_str());
+    }
+    if (s_server.hasArg("open_quant")) {
+        cfg.open_quant = (s_server.arg("open_quant") == "1");
+    }
+    if (s_server.hasArg("ns_enabled")) {
+        cfg.ns_enabled = (s_server.arg("ns_enabled") == "1");
+    }
+    const bool ok = DMR_SetConfig(&cfg, true);
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(ok ? 200 : 400, "application/json; charset=utf-8",
+                  ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrPtt(httpd_req_t *req)
+{
+    s_server.bind(req);
+    if (!s_server.bindPost(req)) {
+        s_server.send(400, "application/json; charset=utf-8", "{\"ok\":false}");
+        return ESP_OK;
+    }
+    if (s_server.arg("action") == "tg4000") {
+        const bool ok = DMR_SendDisconnectTg4000();
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(200, "application/json; charset=utf-8",
+                      ok ? "{\"ok\":true}" : "{\"ok\":false}");
+        return ESP_OK;
+    }
+    const bool on = (s_server.arg("ptt") == "1");
+    DMR_SetPtt(on);
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrPresets(httpd_req_t *req)
+{
+    s_server.bind(req);
+    if (!s_server.bindPost(req)) {
+        s_server.send(400, "application/json; charset=utf-8", "{\"ok\":false}");
+        return ESP_OK;
+    }
+    const std::string kind = s_server.arg("kind");
+    const std::string action = s_server.arg("action");
+    bool ok = false;
+    unsigned long v = 0UL;
+    if (kind == "server") {
+        if (action == "add") {
+            const std::string host = s_server.arg("host");
+            const std::string name = s_server.arg("name");
+            const std::string pass = s_server.arg("password");
+            uint16_t port = 62031u;
+            if (s_server.hasArg("port") && parseUIntArg(s_server.arg("port"), &v) && v >= 1UL && v <= 65535UL) {
+                port = static_cast<uint16_t>(v);
+            }
+            ok = DMR_AddServerPreset(name.c_str(), host.c_str(), port, pass.c_str());
+        } else if (action == "select" && parseUIntArg(s_server.arg("index"), &v)) {
+            ok = DMR_SelectServerPreset(static_cast<size_t>(v));
+        } else if (action == "remove" && parseUIntArg(s_server.arg("index"), &v)) {
+            ok = DMR_RemoveServerPreset(static_cast<size_t>(v));
+        }
+    } else if (kind == "tg") {
+        if (action == "add" && parseUIntArg(s_server.arg("tg_id"), &v) && v >= 1UL && v <= 16777215UL) {
+            const bool priv = (s_server.arg("private_call") == "1");
+            const std::string name = s_server.arg("name");
+            ok = DMR_AddTgPreset(static_cast<uint32_t>(v), priv, name.c_str());
+        } else if (action == "remove" && parseUIntArg(s_server.arg("index"), &v)) {
+            ok = DMR_RemoveTgPreset(static_cast<size_t>(v));
+        }
+    }
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(ok ? 200 : 400, "application/json; charset=utf-8",
+                  ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrDirUpdate(httpd_req_t *req)
+{
+    s_server.bind(req);
+    if (!s_server.bindPost(req)) {
+        s_server.send(400, "application/json; charset=utf-8", "{\"ok\":false}");
+        return ESP_OK;
+    }
+    if (s_server.arg("action") == "clear") {
+        DMR_Dir_Clear();
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
+        return ESP_OK;
+    }
+    const DmrDirScope scope = (s_server.arg("scope") == "asia")
+                                  ? DMR_DIR_SCOPE_ASIA
+                                  : DMR_DIR_SCOPE_CN_HK_TW;
+    const bool ok = DMR_Dir_StartUpdate(scope);
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(200, "application/json; charset=utf-8",
+                  ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrDirLookup(httpd_req_t *req)
+{
+    s_server.bind(req);
+    char qbuf[64] = {};
+    char id_str[24] = {};
+    unsigned long id = 0UL;
+    if (httpd_req_get_url_query_str(req, qbuf, sizeof(qbuf)) != ESP_OK ||
+        httpd_query_key_value(qbuf, "id", id_str, sizeof(id_str)) != ESP_OK ||
+        !parseUIntArg(id_str, &id) || id == 0UL || id > 16777215UL) {
+        s_server.send(400, "application/json; charset=utf-8", "{\"found\":false}");
+        return ESP_OK;
+    }
+    char cs[16] = {};
+    const bool found = DMR_Dir_LookupSync(static_cast<uint32_t>(id), cs, sizeof(cs));
+    char body[96];
+    snprintf(body, sizeof(body), "{\"found\":%s,\"id\":%lu,\"callsign\":\"%s\"}",
+             found ? "true" : "false", id, found ? cs : "");
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(200, "application/json; charset=utf-8", body);
+    return ESP_OK;
+}
+
+static esp_err_t handleDmrBench(httpd_req_t *req)
+{
+    s_server.bind(req);
+    DmrBenchResult res = {};
+    const bool ok = DMR_RunBenchmark(&res);
+    char body[192];
+    snprintf(body, sizeof(body),
+             "{\"ok\":%s,\"frames\":%lu,\"enc_avg_us\":%lu,\"enc_max_us\":%lu,\"dec_avg_us\":%lu,\"dec_max_us\":%lu,\"open_quant\":%s}",
+             ok ? "true" : "false",
+             static_cast<unsigned long>(res.frames),
+             static_cast<unsigned long>(res.enc_avg_us),
+             static_cast<unsigned long>(res.enc_max_us),
+             static_cast<unsigned long>(res.dec_avg_us),
+             static_cast<unsigned long>(res.dec_max_us),
+             res.open_quant ? "true" : "false");
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(200, "application/json; charset=utf-8", body);
     return ESP_OK;
 }
 
@@ -4770,7 +5347,7 @@ static void ensureServerRunning()
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
-    cfg.max_uri_handlers = 64; // kRoutes has 57 entries with all board options enabled; leave headroom
+    cfg.max_uri_handlers = 80; // kRoutes has ~66 entries with all board options enabled; leave headroom
     // The IDF default allows seven HTTP clients and uses another three
     // sockets internally. With the default LWIP socket pool that can consume
     // every descriptor before APRS, NRL, SMB playback or OTA opens one.
@@ -4818,6 +5395,15 @@ static void ensureServerRunning()
         { "/fmo/activate",         HTTP_POST, handleFmoActivate },
         { "/fmo/favorites",        HTTP_GET,  handleFmoFavorites },
         { "/fmo/favorites",        HTTP_POST, handleFmoFavorites },
+        { "/dmr",                  HTTP_GET,  handleDmrPage },
+        { "/dmr/status",           HTTP_GET,  handleDmrStatus },
+        { "/dmr/config",           HTTP_POST, handleDmrConfig },
+        { "/dmr/presets",          HTTP_POST, handleDmrPresets },
+        { "/dmr/dir/update",       HTTP_POST, handleDmrDirUpdate },
+        { "/dmr/dir/lookup",       HTTP_GET,  handleDmrDirLookup },
+        { "/dmr/ptt",              HTTP_POST, handleDmrPtt },
+        { "/dmr/bench",            HTTP_POST, handleDmrBench },
+        { "/api/comm_mode",        HTTP_POST, handleApiCommMode },
         { "/scan",                 HTTP_GET,  handleScan },
         { "/save_wifi",            HTTP_POST, handleSaveWifi },
         { "/save_nrl",             HTTP_POST, handleSaveNrl },
@@ -4960,7 +5546,7 @@ constexpr const char *kFeatNvsNs = "nrl_feat";
 constexpr const char *kFeatNvsKey = "mask";
 constexpr uint32_t kAllFeatBits =
     PORTAL_FEAT_FMO | PORTAL_FEAT_APRS | PORTAL_FEAT_SIGNALING |
-    PORTAL_FEAT_MEDIA | PORTAL_FEAT_SERIAL;
+    PORTAL_FEAT_MEDIA | PORTAL_FEAT_SERIAL | PORTAL_FEAT_DMR;
 bool s_feat_loaded = false;
 uint32_t s_feat_mask = 0u;
 
@@ -5027,7 +5613,20 @@ bool WifiConfigPortal_SetFeatureEnabled(uint32_t bit, bool enabled)
         (void)FMO_STATION_BCAST_Init();
     }
     // When a module is switched globally OFF, also stop its active runtime link.
+    if (enabled && (bit & PORTAL_FEAT_DMR) != 0u) {
+        (void)DMR_Init();
+    }
+    if (!enabled && (bit & PORTAL_FEAT_DMR) != 0u) {
+        if (COMM_MODE_Get() == COMM_MODE_DMR) {
+            (void)COMM_MODE_Set(COMM_MODE_NRL, true);
+        } else {
+            DMR_SetRuntimeActive(false);
+        }
+    }
     if (!enabled && (bit & PORTAL_FEAT_FMO) != 0u) {
+        if (COMM_MODE_Get() == COMM_MODE_FMO) {
+            (void)COMM_MODE_Set(COMM_MODE_NRL, true);
+        }
         FmoConfig fmo = {};
         FMO_GetConfig(&fmo);
         if (fmo.enabled || fmo.transmit) {

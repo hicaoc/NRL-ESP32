@@ -27,6 +27,10 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/vendor/espressif__led_strip/CMakeLists.txt")
     list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/vendor/espressif__led_strip")
 endif()
+# Vendored MIT-licensed xombe (AMBE+2 DMR vocoder, DMR-only float kernels).
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/vendor/xombe/CMakeLists.txt")
+    list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/vendor/xombe")
+endif()
 # Support for NATIVE idf.py builds (the GitHub CI, all boards); pass
 # -DNRL_NATIVE_BUILD=1. PlatformIO is NOT involved in these, so we must
 # reproduce what platformio.ini normally provides:

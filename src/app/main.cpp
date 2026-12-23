@@ -38,6 +38,8 @@
 #include "../lib/nrl_version.h"
 #include "../lib/nrl_wifi.h"
 #include "../lib/wifi_config_portal.h"
+#include "../services/comm_mode.h"
+#include "../services/dmr_service.h"
 #include "../services/fmo_service.h"
 #include "../services/fmo_favorites.h"
 #include "../services/fmo_qso.h"
@@ -474,11 +476,12 @@ static bool initFullApp()
     SIGNALING_Init();
     logDramMark("signaling");
 
-    // FMO-V4 MQTT/SAS link + QSO + STATION broadcast consume ~44 KB of internal
-    // DRAM task stacks + Opus codecs. Only bring them up when the global FMO
-    // feature switch is enabled; toggling it ON in /features initializes them
-    // lazily without needing a reboot.
-    if (WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO)) {
+    // Initialize mutually exclusive voice mode coordinator (NRL / FMO / DMR).
+    // Only the selected mode starts its heavy network/codec workers, keeping
+    // DRAM/PSRAM/CPU clean and eliminating cross-mode audio conflicts.
+    COMM_MODE_Init();
+    const CommMode boot_mode = COMM_MODE_Get();
+    if (boot_mode == COMM_MODE_FMO || WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_FMO)) {
         if (!FMO_Init()) {
             ESP_LOGE(TAG, "FMO service initialization failed.");
         }
@@ -492,6 +495,13 @@ static bool initFullApp()
     } else {
         ESP_LOGI(TAG, "FMO globally OFF; deferred 44 KB worker tasks");
     }
+    if (boot_mode == COMM_MODE_DMR || WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_DMR)) {
+        if (!DMR_Init()) {
+            ESP_LOGE(TAG, "DMR service initialization failed.");
+        }
+        logDramMark("dmr");
+    }
+    COMM_MODE_ApplyActive();
 
     s_full_app_started = true;
     s_waiting_for_provisioning = false;

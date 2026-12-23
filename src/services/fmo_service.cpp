@@ -165,6 +165,7 @@ static SemaphoreHandle_t ensureTxMutex(void)
 enum MqttFragTopic : uint8_t { kFragNone = 0, kFragRaw = 1, kFragQso = 2 };
 static MqttFragTopic s_mqtt_frag_topic = kFragNone;
 static volatile bool s_ptt_held = false;
+static volatile bool s_runtime_active = false;
 static int16_t s_tx_pcm[kOpusFrameSamples];
 static size_t s_tx_pcm_count = 0u;
 NRL_PSRAM_BSS static uint8_t
@@ -315,15 +316,11 @@ static void refreshConfiguredServerMetadata(const FmoServer &server)
 
 static void applyRoutes(const FmoConfig &config)
 {
-    const bool fmo_tx = config.enabled && config.transmit;
+    const bool fmo_active = s_runtime_active && config.enabled;
+    const bool fmo_tx = fmo_active && config.transmit;
     AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_FMO_UPLINK, fmo_tx);
     AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_FMO_UPLINK, fmo_tx);
-    // Both network sinks stay connected to the capture stream. Their PTT gates
-    // are mutually exclusive, which also lets the S31's dedicated NRL/FMO
-    // screen buttons work without changing the physical-button target.
-    AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, true);
-    AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, true);
-    AudioRouter_SetRoute(AUDIO_SRC_FMO_DOWNLINK, AUDIO_SINK_SPEAKER, true);
+    AudioRouter_SetRoute(AUDIO_SRC_FMO_DOWNLINK, AUDIO_SINK_SPEAKER, fmo_active);
 }
 
 static bool serverUsable(const FmoServer &server)
@@ -1058,7 +1055,7 @@ static void fmoUplinkSink(const uint8_t source_id, const int16_t *samples,
     if (source_id == AUDIO_SRC_MIC && NRL_BtHfp_IsConnected()) return;
     FmoConfig config = {};
     configSnapshot(&config, nullptr);
-    const bool gate = config.enabled && config.transmit &&
+    const bool gate = s_runtime_active && config.enabled && config.transmit &&
                       (s_ptt_held ||
                        (ESPNOW_LINK_GetPttMode() == 2u &&
                         STATUS_IO_IsSqlActive()));
@@ -1108,7 +1105,8 @@ static void controlTask(void *)
         portEXIT_CRITICAL(&s_lock);
         if (nrlNetworkConnected()) startTimeSyncIfNeeded();
 
-        const bool should_run = config.enabled && serverUsable(config.server) &&
+        const bool should_run = s_runtime_active && config.enabled &&
+                                serverUsable(config.server) &&
                                 nrlNetworkConnected();
         if (!should_run) {
             if (s_client != nullptr) stopClient();
@@ -1555,15 +1553,43 @@ extern "C" bool FMO_IsTransmitSelected(void)
     return ESPNOW_LINK_GetPttMode() == 2u;
 }
 
+extern "C" void FMO_SetRuntimeActive(const bool active)
+{
+    ensureConfigLoaded();
+    s_runtime_active = active;
+    FmoConfig config = {};
+    configSnapshot(&config, nullptr);
+    if (active && serverUsable(config.server)) {
+        portENTER_CRITICAL(&s_lock);
+        s_config.enabled = true;
+        s_config.transmit = true;
+        s_retry_at_us = 0;
+        config = s_config;
+        portEXIT_CRITICAL(&s_lock);
+    }
+    if (!active) {
+        s_ptt_held = false;
+        txEnd();
+        STATUS_IO_SetFmoPttActive(false);
+    }
+    applyRoutes(config);
+}
+
+extern "C" bool FMO_IsRuntimeActive(void)
+{
+    return s_runtime_active;
+}
+
 extern "C" void FMO_SetPtt(const bool held)
 {
     FmoConfig config = {};
     FMO_GetConfig(&config);
-    s_ptt_held = held && config.enabled && config.transmit;
+    s_ptt_held = held && s_runtime_active && config.enabled && config.transmit;
 }
 
 extern "C" bool FMO_PttActive(void)
 {
+    if (!s_runtime_active) return false;
     FmoConfig config = {};
     FMO_GetConfig(&config);
     return config.enabled && config.transmit &&

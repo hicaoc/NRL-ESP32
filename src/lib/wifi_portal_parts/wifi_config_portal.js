@@ -264,7 +264,8 @@ const translations = {
         gpsFixed: 'Fixed',
         gpsAcquiring: 'Acquiring',
         aprsSettings: 'APRS Settings',
-        aprsSettingsHint: 'Callsign comes from the Radio page; passcode is derived automatically.',
+        aprsSettingsHint: 'Independent APRS callsign (leave blank to fallback to NRL callsign); passcode is derived automatically.',
+        aprsCallsign: 'APRS Callsign',
         aprsServer: 'APRS-IS Server',
         aprsPort: 'Port',
         aprsSsid: 'SSID (0-15)',
@@ -627,7 +628,8 @@ const translations = {
         gpsFixed: '已定位',
         gpsAcquiring: '定位中',
         aprsSettings: 'APRS 设置',
-        aprsSettingsHint: '呼号使用"电台"页配置；APRS-IS 验证码自动计算。',
+        aprsSettingsHint: '独立设置 APRS 呼号（留空则沿用 NRL 呼号）；APRS-IS 验证码自动计算。',
+        aprsCallsign: 'APRS 呼号',
         aprsServer: 'APRS-IS 服务器',
         aprsPort: '端口',
         aprsSsid: 'SSID (0-15)',
@@ -747,12 +749,24 @@ Object.assign(translations.en, {
   dashFactoryResetting: 'Erasing all settings and rebooting into setup AP mode...',
   dashNetTitle: 'Network',
   dashNrlTitle: 'NRL Link',
+  dashDmrTitle: 'DMR AMBE+2',
   dashFmoTitle: 'FMO-V4 Link',
   dashSysTitle: 'System',
   dashManageWifi: 'Manage Wi-Fi ›',
   dashManageNrl: 'Configure NRL ›',
+  dashManageDmr: 'Open DMR ›',
   dashManageFmo: 'Open FMO ›',
   dashManageAudio: 'Audio Settings ›',
+  dashDmrTitle: 'DMR Link',
+  commModeTitle: 'Communication Mode',
+  commModeSub: 'Select active voice mode (NRL / DMR / FMO mutually exclusive)',
+  nrlModeTitle: 'NRL Mode',
+  dmrModeTitle: 'DMR Mode',
+  fmoModeTitle: 'FMO Mode',
+  featNrlDesc: 'NRL network voice link (default)',
+  dmrConfig: 'DMR Config',
+  featDmrDesc: 'BrandMeister / HBlink DMR digital voice',
+  commModeSwitched: 'Communication mode switched',
   dashQuickNav: 'Quick Access',
   statusConnected: 'Connected',
   statusDisconnected: 'Offline',
@@ -801,7 +815,7 @@ Object.assign(translations.en, {
   dashSetupDesc: 'Connect this device to your router to enable NRL / FMO / OTA.',
   dashSetupBtn: 'Quick Wi-Fi Setup',
   featModulesTitle: 'Feature Modules',
-  featModulesHint: 'Optional modules are off by default; enable only what you use.',
+  featModulesHint: 'Optional extension modules are off by default; enable only what you use.',
   featFmoDesc: 'FMO-V4 voice link, server discovery and certificates',
   featAprsDesc: 'APRS-IS beacons, AFSK and iGate forwarding',
   featSigDesc: 'CW / MDC1200 / DTMF / CTCSS decode & transmit',
@@ -867,12 +881,24 @@ Object.assign(translations.zh, {
   dashFactoryResetting: '正在恢复出厂默认设置并重启，重启后请连接设备热点重新配网...',
   dashNetTitle: '网络连接',
   dashNrlTitle: 'NRL 通联',
+  dashDmrTitle: 'DMR AMBE+2',
   dashFmoTitle: 'FMO-V4 通联',
   dashSysTitle: '系统状态',
   dashManageWifi: '管理 Wi-Fi ›',
   dashManageNrl: '配置 NRL ›',
+  dashManageDmr: '进入 DMR ›',
   dashManageFmo: '进入 FMO ›',
   dashManageAudio: '音频设置 ›',
+  dashDmrTitle: 'DMR 通联',
+  commModeTitle: '通联模式选择',
+  commModeSub: 'NRL / DMR / FMO 三选一互斥运行，选中后自动启用模块并显示对应配置菜单',
+  nrlModeTitle: 'NRL 模式',
+  dmrModeTitle: 'DMR 模式',
+  fmoModeTitle: 'FMO 模式',
+  featNrlDesc: 'NRL 网络语音互联（默认）',
+  dmrConfig: 'DMR 配置',
+  featDmrDesc: '直连 BrandMeister / HBlink DMR 数字语音网络',
+  commModeSwitched: '已切换通联模式',
   dashQuickNav: '快捷导航',
   statusConnected: '已连接',
   statusDisconnected: '未连接',
@@ -920,8 +946,8 @@ Object.assign(translations.zh, {
   dashSetupTitle: '当前尚未连接 Wi-Fi',
   dashSetupDesc: '连接路由器后即可使用 NRL、FMO 与远程 OTA 升级。',
   dashSetupBtn: '立即快速配网',
-  featModulesTitle: '功能模块开关',
-  featModulesHint: '扩展功能默认全局关闭，按需开启以节省系统资源并保持界面简洁。',
+  featModulesTitle: '扩展功能模块开关',
+  featModulesHint: '扩展功能默认全局关闭，按需开启以节省系统资源（APRS-IS 与射频 AFSK 在全部通联模式下均可独立使用）。',
   featFmoDesc: 'FMO-V4 联网通联、服务器自动发现与身份证书',
   featAprsDesc: 'APRS-IS 位置信标、AFSK 调制解调与网关转发',
   featSigDesc: 'CW / MDC1200 / DTMF / 亚音编解码',
@@ -2080,7 +2106,7 @@ Object.assign(translations.zh, {
       if (dBanner) dBanner.hidden = !!s.sta_connected;
       if (!document.getElementById('dash-root')) return;
       const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-      setTxt('dash-callsign', (s.callsign || '---') + '-' + String(s.callsign_ssid || 0));
+      setTxt('dash-callsign', s.active_callsign || ((s.callsign || '---') + '-' + String(s.callsign_ssid || 0)));
       setTxt('dash-board-pill', s.board || 'NRL-ESP32');
       setTxt('dash-uptime', formatUptime(s.uptime_s));
       const dPtt = document.getElementById('dash-ptt');
@@ -2109,6 +2135,23 @@ Object.assign(translations.zh, {
         : (s.fmo_enabled ? t('statusDisconnected') : t('statusDisabled')));
       setTxt('dash-fmo-server', s.fmo_server || '--');
       setTxt('dash-fmo-detail', s.fmo_tx ? 'TX → FMO' : (s.fmo_enabled ? 'RX / Monitor' : t('statusIdle')));
+
+      setPillState(document.getElementById('dash-dmr-pill'),
+        s.dmr_connected ? 'ok' : (s.dmr_active ? 'warn' : ''));
+      setTxt('dash-dmr-state', s.dmr_connected ? t('statusConnected')
+        : (s.dmr_active ? (s.dmr_state || t('statusDisconnected')) : t('statusIdle')));
+      setTxt('dash-dmr-server', s.dmr_host || '--');
+      setTxt('dash-dmr-detail', 'TG ' + (s.dmr_tg || 0) + ' · TS' + (s.dmr_slot || 2) + ' CC' + (s.dmr_cc || 1));
+
+      if (s.comm_mode) {
+        const cur = String(s.comm_mode).toLowerCase();
+        document.querySelectorAll('input[name="comm_mode"]').forEach((r) => {
+          r.checked = (r.value === cur);
+        });
+        document.querySelectorAll('.mode-card[data-mode-card]').forEach((card) => {
+          card.classList.toggle('is-active', card.getAttribute('data-mode-card') === cur);
+        });
+      }
 
       const dBatt = document.getElementById('dash-batt-pill');
       if (dBatt) {
@@ -2268,6 +2311,22 @@ Object.assign(translations.zh, {
           if (cb !== document.activeElement) cb.checked = on;
         });
       });
+    }
+
+    function setCommMode(mode) {
+      document.querySelectorAll('.mode-card[data-mode-card]').forEach((card) => {
+        card.classList.toggle('is-active', card.getAttribute('data-mode-card') === mode);
+      });
+      const body = new URLSearchParams({ mode });
+      fetch('/api/comm_mode', { method: 'POST', body, cache: 'no-store' })
+        .then((r) => r.json())
+        .then((res) => {
+          if (!res || !res.ok) throw new Error((res && res.error) || t('saveFailed'));
+          if (res.features) applyFeaturesVisibility(res.features);
+          showToast(t('commModeSwitched') + ': ' + String(res.comm_mode || mode).toUpperCase(), 'ok');
+          fetchApiStatus();
+        })
+        .catch((err) => showToast((err && err.message) || t('saveFailed'), 'err'));
     }
 
     function togglePortalFeature(checkbox) {

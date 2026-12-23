@@ -34,6 +34,12 @@ uint8_t NRLAudioBridge_GetRxCodec(void);
 void NRLAudioBridge_SetPtt(bool held);
 bool NRLAudioBridge_PttActive(void);
 
+// Runtime mode gate controlled by COMM_MODE: when false (FMO or DMR mode
+// active), NRL voice RX/TX and heartbeats pause while Wi-Fi/AT/status I/O stay
+// alive.
+void NRLAudioBridge_SetRuntimeActive(bool active);
+bool NRLAudioBridge_IsRuntimeActive(void);
+
 void NRLAudioBridge_ApplyConfig(bool restart_wifi, bool restart_udp);
 
 // Feed externally-captured microphone audio (PCM16 mono 8 kHz) into the network

@@ -16,9 +16,13 @@ set(app_sources
     services/ai_assistant.cpp
     services/aprs_service.cpp
     services/cellular_rndis_service.cpp
+    services/comm_mode.cpp
     services/config_notify.cpp
     services/cw_service.cpp
     services/display_notice.cpp
+    services/dmr_directory.cpp
+    services/dmr_protocol.cpp
+    services/dmr_service.cpp
     services/espnow_link.cpp
     services/fmo_activate.cpp
     services/fmo_activate_core.cpp
@@ -190,6 +194,7 @@ set(app_priv_requires
     lwip
     nvs_flash
     spi_flash
+    xombe
 )
 # BLE provisioning (ble_config.cpp) uses the NimBLE host via esp-nimble-cpp.
 # S31 instead uses the Bluedroid host (Classic BT + HFP for a BT headset); the

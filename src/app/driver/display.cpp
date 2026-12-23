@@ -172,6 +172,8 @@ int readBatteryMv()
 #include "../../services/server_list_store.h"
 #include "../../services/speaker_info.h"
 #include "../../services/fmo_cert_store.h"
+#include "../../services/comm_mode.h"
+#include "../../services/dmr_service.h"
 #include "../../services/fmo_qso.h"
 #include "../../services/fmo_qso_core.h"
 #include "../../services/fmo_station_broadcast.h"
@@ -267,6 +269,7 @@ constexpr uint32_t kColorWeak     = 0xF87171;  // weak signal / low battery
 constexpr uint32_t kColorTx       = 0xFF6B6B;  // transmitting (PTT held)
 constexpr uint32_t kColorDuplex   = 0xA78BFA;  // transmitting + receiving
 constexpr uint32_t kColorFmo      = 0xF5B453;  // FMO caller / link
+constexpr uint32_t kColorDmr      = 0x10B981;  // DMR caller / link (emerald)
 
 // APRS packets may contain Chinese comments. Keep the normal Latin UI font,
 // but fall back to the bundled 16px GB2312 font for the ticker only.
@@ -453,10 +456,15 @@ enum class MenuPage : uint8_t {
     Map,
     Sstv,
     FmoServers,
+    DmrTgs,
+    DmrServers,
 };
 
 enum class MainMenuAction : uint8_t {
     Back,
+    CommMode,
+    DmrTg,
+    DmrServers,
     PttMode,
     F2Ptt,
     Fmo,
@@ -479,6 +487,9 @@ enum class MainMenuAction : uint8_t {
 // BI4UMD keeps its established touch-menu order.
 constexpr MainMenuAction kMainMenuActions[] = {
     MainMenuAction::Back,
+    MainMenuAction::CommMode,
+    MainMenuAction::DmrTg,
+    MainMenuAction::DmrServers,
 #if NRL_BOARD == NRL_BOARD_GEZIPAI || NRL_BOARD == NRL_BOARD_GEZIPAI_4G
     MainMenuAction::Sstv,
     MainMenuAction::Aprs,
@@ -1843,14 +1854,26 @@ void menuScrollBar(lv_obj_t *scr, const size_t item_count,
 void buildMainMenu()
 {
     lv_obj_t *scr = prepareContent();
+    char mode_item[32] = {};
+    char dmr_tg_item[36] = {};
+    char dmr_srv_item[44] = {};
     char ptt[32] = {};
     char fmo_item[24] = {};
     char fmo_bcast[28] = {};
     char nrl_codec[32] = {};
     char now_codec[32] = {};
+    snprintf(mode_item, sizeof(mode_item), menuText("MODE: %s", "通联模式: %s"),
+             COMM_MODE_Name(COMM_MODE_Get()));
+    DmrConfig dmr_cfg = {};
+    DMR_GetConfig(&dmr_cfg);
+    snprintf(dmr_tg_item, sizeof(dmr_tg_item), menuText("DMR TG: %s%lu", "DMR群组: %s%lu"),
+             dmr_cfg.private_call ? "P" : "",
+             static_cast<unsigned long>(dmr_cfg.tg_id));
+    snprintf(dmr_srv_item, sizeof(dmr_srv_item), menuText("DMR SRV: %.14s", "DMR服务器: %.14s"),
+             dmr_cfg.host[0] != '\0' ? dmr_cfg.host : "---");
     const uint8_t ptt_mode = ESPNOW_LINK_GetPttMode();
     snprintf(ptt, sizeof(ptt), menuText("PTT: %s", "PTT模式: %s"),
-             ptt_mode == 2u ? "FMO" : ptt_mode == 1u ? "ESP-NOW" : "NRL");
+             ptt_mode == 3u ? "DMR" : ptt_mode == 2u ? "FMO" : ptt_mode == 1u ? "ESP-NOW" : "NRL");
 #if NRL_BOARD == NRL_BOARD_BH4TDV_RF
     char f2_ptt[28] = {};
     snprintf(f2_ptt, sizeof(f2_ptt), menuText("F2 PTT: %s", "F2发射: %s"),
@@ -1874,6 +1897,9 @@ void buildMainMenu()
     for (size_t i = 0u; i < kMainMenuActionCount; ++i) {
         switch (kMainMenuActions[i]) {
             case MainMenuAction::Back: items[i] = menuText("< BACK", "< 返回"); break;
+            case MainMenuAction::CommMode: items[i] = mode_item; break;
+            case MainMenuAction::DmrTg: items[i] = dmr_tg_item; break;
+            case MainMenuAction::DmrServers: items[i] = dmr_srv_item; break;
             case MainMenuAction::PttMode: items[i] = ptt; break;
             case MainMenuAction::F2Ptt:
                 // Only in the RF board's action list, but the enum value must
@@ -2404,6 +2430,97 @@ void buildFmoServersMenu()
         lv_label_set_text(lbl, menuText("NO FAVORITES (ADD IN WEB)", "无收藏（在网页添加）"));
     }
 #if !NRL_BOARD_IS_BI4UMD_FAMILY
+    menuFooter(scr, menuText("PTT SELECT/BACK", "PTT选择/返回"));
+#endif
+}
+
+// DMR talkgroup presets (built-in TG91/46001/46025/4601 + custom groups).
+void buildDmrTgsMenu()
+{
+    lv_obj_t *scr = prepareContent();
+    DmrTgPreset presets[DMR_TG_PRESET_MAX] = {};
+    const size_t count = DMR_GetTgPresets(presets, DMR_TG_PRESET_MAX);
+    if (s_menu_index > count) s_menu_index = 0u;
+    DmrConfig dmr_cfg = {};
+    DMR_GetConfig(&dmr_cfg);
+    char lines[DMR_TG_PRESET_MAX][40] = {};
+    for (size_t i = 0u; i < count; ++i) {
+        const bool current = (presets[i].tg_id == dmr_cfg.tg_id &&
+                              presets[i].private_call == dmr_cfg.private_call);
+        if (presets[i].name[0] != '\0') {
+            snprintf(lines[i], sizeof(lines[i]), "%s%lu %.14s%s",
+                     presets[i].private_call ? "PC " : "TG ",
+                     static_cast<unsigned long>(presets[i].tg_id),
+                     presets[i].name,
+                     current ? " *" : "");
+        } else {
+            snprintf(lines[i], sizeof(lines[i]), "%s%lu%s",
+                     presets[i].private_call ? "PC " : "TG ",
+                     static_cast<unsigned long>(presets[i].tg_id),
+                     current ? " *" : "");
+        }
+    }
+#if NRL_BOARD_IS_BI4UMD_FAMILY
+    const char *items[DMR_TG_PRESET_MAX + 1u] = {};
+    items[0] = menuText("< BACK / DMR TG", "< 返回 / DMR群组");
+    for (size_t i = 0u; i < count; ++i) {
+        items[i + 1u] = lines[i];
+    }
+    buildBi4umdScrollableMenu(scr, items, count + 1u);
+#else
+    constexpr size_t kVisibleRows = 5u;
+    const size_t start = menuWindowStart(count + 1u, kVisibleRows);
+    const size_t end = (start + kVisibleRows < count + 1u) ? start + kVisibleRows : count + 1u;
+    for (size_t item = start; item < end; ++item) {
+        if (item == 0u) {
+            menuRow(scr, 1, menuText("< BACK / DMR TG", "< 返回 / DMR群组"),
+                    s_menu_index == 0u, nullptr, 0);
+        } else {
+            menuRow(scr, 1 + static_cast<int>(item - start) * 28, lines[item - 1u],
+                    s_menu_index == item, nullptr, static_cast<int>(item));
+        }
+    }
+    menuFooter(scr, menuText("PTT SELECT/BACK", "PTT选择/返回"));
+#endif
+}
+
+// DMR server presets (built-in 4602 BM + dmr.nrlptt.com + custom servers).
+void buildDmrServersMenu()
+{
+    lv_obj_t *scr = prepareContent();
+    DmrServerPreset presets[DMR_SERVER_PRESET_MAX] = {};
+    const size_t count = DMR_GetServerPresets(presets, DMR_SERVER_PRESET_MAX);
+    if (s_menu_index > count) s_menu_index = 0u;
+    DmrConfig dmr_cfg = {};
+    DMR_GetConfig(&dmr_cfg);
+    char lines[DMR_SERVER_PRESET_MAX][44] = {};
+    for (size_t i = 0u; i < count; ++i) {
+        const bool current = (strcasecmp(presets[i].host, dmr_cfg.host) == 0 &&
+                              presets[i].port == dmr_cfg.port);
+        snprintf(lines[i], sizeof(lines[i]), "%.16s%s",
+                 presets[i].name[0] != '\0' ? presets[i].name : presets[i].host,
+                 current ? " *" : "");
+    }
+#if NRL_BOARD_IS_BI4UMD_FAMILY
+    const char *items[DMR_SERVER_PRESET_MAX + 1u] = {};
+    items[0] = menuText("< BACK / DMR SRV", "< 返回 / DMR服务器");
+    for (size_t i = 0u; i < count; ++i) {
+        items[i + 1u] = lines[i];
+    }
+    buildBi4umdScrollableMenu(scr, items, count + 1u);
+#else
+    constexpr size_t kVisibleRows = 5u;
+    const size_t start = menuWindowStart(count + 1u, kVisibleRows);
+    const size_t end = (start + kVisibleRows < count + 1u) ? start + kVisibleRows : count + 1u;
+    for (size_t item = start; item < end; ++item) {
+        if (item == 0u) {
+            menuRow(scr, 1, menuText("< BACK / DMR SRV", "< 返回 / DMR服务器"),
+                    s_menu_index == 0u, nullptr, 0);
+        } else {
+            menuRow(scr, 1 + static_cast<int>(item - start) * 28, lines[item - 1u],
+                    s_menu_index == item, nullptr, static_cast<int>(item));
+        }
+    }
     menuFooter(scr, menuText("PTT SELECT/BACK", "PTT选择/返回"));
 #endif
 }
@@ -3524,6 +3641,8 @@ void buildMenuUi()
     else if (s_menu_page == MenuPage::AprsList) buildAprsListMenu();
     else if (s_menu_page == MenuPage::AprsGps) buildGpsInfoMenu();
     else if (s_menu_page == MenuPage::FmoServers) buildFmoServersMenu();
+    else if (s_menu_page == MenuPage::DmrTgs) buildDmrTgsMenu();
+    else if (s_menu_page == MenuPage::DmrServers) buildDmrServersMenu();
     else if (s_menu_page == MenuPage::Signaling) buildSignalingMenu();
     else if (s_menu_page == MenuPage::Ctcss) buildCtcssMenu();
     else if (s_menu_page == MenuPage::Mdc) buildProtocolMenu(true);
@@ -4523,6 +4642,12 @@ void refreshCaller()
     FMO_GetLinkStatus(&fmo);
     const bool fmo_rx = fmo.receiving && fmo.voice_callsign[0] != '\0';
     const bool fmo_tx = FMO_PttActive();
+    DmrLinkStatus dmr = {};
+    DMR_GetLinkStatus(&dmr);
+    DmrConfig dmr_cfg = {};
+    DMR_GetConfig(&dmr_cfg);
+    const bool dmr_rx = dmr.active && dmr.receiving;
+    const bool dmr_tx = dmr.active && (dmr.transmitting || DMR_PttActive());
     char espnow_peer[16] = {};
     if (espnow_rx) {
         ESPNOW_LINK_GetLastPeer(espnow_peer, sizeof(espnow_peer));
@@ -4538,10 +4663,10 @@ void refreshCaller()
     // as they are in the audio path. When idle, show the configured favorite
     // name; a URL played directly from AT/Web has no friendly metadata yet.
     const bool show_radio = radio_playing && !rx && !nrl_tx && !espnow_rx &&
-                            !espnow_tx && !fmo_rx && !fmo_tx;
+                            !espnow_tx && !fmo_rx && !fmo_tx && !dmr_rx && !dmr_tx;
     const bool show_music = media_playing && !radio_playing &&
                             !rx && !nrl_tx && !espnow_rx && !espnow_tx &&
-                            !fmo_rx && !fmo_tx;
+                            !fmo_rx && !fmo_tx && !dmr_rx && !dmr_tx;
     if (show_radio) {
         const uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
         if (strcmp(s_cached_radio_path, playing_path) != 0 ||
@@ -4581,7 +4706,30 @@ void refreshCaller()
     // straight from the local config -- heartbeats never feed this.
     char call_text[16];
     char ssid_text[160];
-    if (fmo_rx) {
+    if (dmr_rx) {
+        if (dmr.rx_callsign[0] != '\0') {
+            snprintf(call_text, sizeof(call_text), "%.15s", dmr.rx_callsign);
+            snprintf(ssid_text, sizeof(ssid_text), "ID %lu | %s%lu TS%u",
+                     static_cast<unsigned long>(dmr.rx_src_id),
+                     dmr.rx_private ? "PC" : "TG",
+                     static_cast<unsigned long>(dmr.rx_dst_id),
+                     static_cast<unsigned>(dmr.rx_slot));
+        } else {
+            snprintf(call_text, sizeof(call_text), "%lu",
+                     static_cast<unsigned long>(dmr.rx_src_id));
+            snprintf(ssid_text, sizeof(ssid_text), "DMR %s%lu | TS%u",
+                     dmr.rx_private ? "PC " : "TG ",
+                     static_cast<unsigned long>(dmr.rx_dst_id),
+                     static_cast<unsigned>(dmr.rx_slot));
+        }
+    } else if (dmr_tx) {
+        snprintf(call_text, sizeof(call_text), "%s%lu",
+                 dmr_cfg.private_call ? "PC " : "TG ",
+                 static_cast<unsigned long>(dmr_cfg.tg_id));
+        snprintf(ssid_text, sizeof(ssid_text), "DMR TX | TS%u CC%u",
+                 static_cast<unsigned>(dmr_cfg.slot),
+                 static_cast<unsigned>(dmr_cfg.color_code));
+    } else if (fmo_rx) {
         snprintf(call_text, sizeof(call_text), "%s", fmo.voice_callsign);
         snprintf(ssid_text, sizeof(ssid_text), "FMO %s",
                  fmo.voice_codec[0] != '\0' ? fmo.voice_codec : "VOICE");
@@ -4609,6 +4757,30 @@ void refreshCaller()
     } else if (show_music) {
         snprintf(call_text, sizeof(call_text), "MUSIC");
         snprintf(ssid_text, sizeof(ssid_text), "%s", media_name);
+    } else if (COMM_MODE_Get() == COMM_MODE_DMR) {
+        snprintf(call_text, sizeof(call_text), "%s%lu",
+                 dmr_cfg.private_call ? "PC " : "TG ",
+                 static_cast<unsigned long>(dmr_cfg.tg_id));
+        if (dmr_cfg.callsign[0] != '\0') {
+            snprintf(ssid_text, sizeof(ssid_text), "%.15s | %s | TS%u CC%u",
+                     dmr_cfg.callsign, dmr.state_text,
+                     static_cast<unsigned>(dmr_cfg.slot),
+                     static_cast<unsigned>(dmr_cfg.color_code));
+        } else {
+            snprintf(ssid_text, sizeof(ssid_text), "DMR %s | TS%u CC%u",
+                     dmr.state_text,
+                     static_cast<unsigned>(dmr_cfg.slot),
+                     static_cast<unsigned>(dmr_cfg.color_code));
+        }
+    } else if (COMM_MODE_Get() == COMM_MODE_FMO) {
+        FmoIdentityStatus fmo_id = {};
+        if (FMO_CERT_GetStatus(&fmo_id) == ESP_OK && fmo_id.callsign[0] != '\0') {
+            snprintf(call_text, sizeof(call_text), "%.15s", fmo_id.callsign);
+        } else {
+            snprintf(call_text, sizeof(call_text), "FMO");
+        }
+        snprintf(ssid_text, sizeof(ssid_text), "FMO %s",
+                 fmo.connected ? "ONLINE" : "STANDBY");
     } else {
         const ExternalRadioConfig *cfg = EXTERNAL_RADIO_GetConfig();
         if (cfg != nullptr && cfg->callsign[0] != '\0') {
@@ -4666,7 +4838,12 @@ void refreshCaller()
     char caption[32] = {};
     uint32_t caption_color = kColorCaption;
     uint32_t call_color = kColorCallIdle;
-    if (fmo_tx || fmo_rx) {
+    if (dmr_tx || dmr_rx) {
+        snprintf(caption, sizeof(caption), "DMR %s",
+                 dmr_tx ? "TX" : "RX");
+        caption_color = dmr_tx ? kColorTx : kColorDmr;
+        call_color = dmr_tx ? kColorTx : kColorDmr;
+    } else if (fmo_tx || fmo_rx) {
         snprintf(caption, sizeof(caption), "FMO %s %s",
                  fmo_tx && fmo_rx ? "FDX" : fmo_tx ? "TX" : "RX",
                  fmo_rx && fmo.voice_codec[0] != '\0' ? fmo.voice_codec : "OPUS");
@@ -4691,12 +4868,19 @@ void refreshCaller()
         caption_color = kColorGood;
         call_color = kColorGood;
     } else {
+        const CommMode cm = COMM_MODE_Get();
         const uint8_t mode = ESPNOW_LINK_GetPttMode();
-        snprintf(caption, sizeof(caption), "STANDBY %s %s",
-                 mode == 2u ? "FMO" : mode == 1u ? "ESP-NOW" : "NRL",
-                 mode == 2u ? "OPUS" :
-                 ((mode == 1u ? ESPNOW_LINK_GetTxCodec()
-                              : NRLAudioBridge_GetVoiceCodec()) == 1u ? "OPUS" : "G711"));
+        if (cm == COMM_MODE_DMR) {
+            snprintf(caption, sizeof(caption), "STANDBY DMR");
+            caption_color = dmr.connected ? kColorDmr : kColorApWarn;
+            call_color = dmr.connected ? kColorDmr : kColorCallIdle;
+        } else {
+            snprintf(caption, sizeof(caption), "STANDBY %s %s",
+                     mode == 2u ? "FMO" : mode == 1u ? "ESP-NOW" : "NRL",
+                     mode == 2u ? "OPUS" :
+                     ((mode == 1u ? ESPNOW_LINK_GetTxCodec()
+                                  : NRLAudioBridge_GetVoiceCodec()) == 1u ? "OPUS" : "G711"));
+        }
     }
     setLabel(s_lbl_caption, s_shown_caption, sizeof(s_shown_caption), caption);
     if (caption_color != s_shown_caption_color) {
@@ -5034,7 +5218,17 @@ void refreshIp()
     FmoLinkStatus fmo = {};
     FMO_GetLinkStatus(&fmo);
     const bool fmo_tx = FMO_PttActive();
-    if (fmo_tx || fmo.receiving) {
+    DmrLinkStatus dmr = {};
+    DMR_GetLinkStatus(&dmr);
+    DmrConfig dmr_cfg = {};
+    DMR_GetConfig(&dmr_cfg);
+    const bool dmr_tx = dmr.active && (dmr.transmitting || DMR_PttActive());
+    if (dmr_tx || (dmr.active && dmr.receiving)) {
+        snprintf(ip_text, sizeof(ip_text), "DMR %s%lu",
+                 (dmr_tx ? dmr_cfg.private_call : dmr.rx_private) ? "PC" : "TG",
+                 static_cast<unsigned long>(dmr_tx ? dmr_cfg.tg_id : dmr.rx_dst_id));
+        color = dmr_tx ? kColorTx : kColorDmr;
+    } else if (fmo_tx || fmo.receiving) {
         snprintf(ip_text, sizeof(ip_text), "FMO %s",
                  fmo.receiving && fmo.voice_codec[0] != '\0' ? fmo.voice_codec : "OPUS");
         color = kColorFmo;
@@ -5138,7 +5332,16 @@ void refreshServerLines()
     FMO_GetLinkStatus(&fmo);
     char fmo_text[128];
     uint32_t fmo_color;
-    if (!fmo_cfg.enabled) {
+    if (COMM_MODE_Get() == COMM_MODE_DMR) {
+        DmrConfig dmr_cfg = {};
+        DmrLinkStatus dmr_st = {};
+        DMR_GetConfig(&dmr_cfg);
+        DMR_GetLinkStatus(&dmr_st);
+        snprintf(fmo_text, sizeof(fmo_text), "DMR TG%lu %.24s",
+                 static_cast<unsigned long>(dmr_cfg.tg_id),
+                 dmr_cfg.host[0] != '\0' ? dmr_cfg.host : "---");
+        fmo_color = dmr_st.connected ? kColorGood : kColorApWarn;
+    } else if (!fmo_cfg.enabled) {
         snprintf(fmo_text, sizeof(fmo_text), "FMO OFF");
         fmo_color = kColorSub;
     } else {
@@ -5300,6 +5503,8 @@ size_t menuItemCount()
     if (s_menu_page == MenuPage::AprsList) return 1u;
     if (s_menu_page == MenuPage::AprsGps) return 1u;
     if (s_menu_page == MenuPage::FmoServers) return FMO_FAV_Count() + 1u;
+    if (s_menu_page == MenuPage::DmrTgs) return DMR_GetTgPresets(nullptr, 0u) + 1u;
+    if (s_menu_page == MenuPage::DmrServers) return DMR_GetServerPresets(nullptr, 0u) + 1u;
     if (s_menu_page == MenuPage::Signaling) return 4u;
     if (s_menu_page == MenuPage::Ctcss) return 3u;
     if (s_menu_page == MenuPage::Mdc || s_menu_page == MenuPage::Dtmf) return 5u;
@@ -5347,6 +5552,53 @@ void confirmFmoServersMenu()
     buildMenuUi();
 }
 
+void confirmDmrTgsMenu()
+{
+    if (s_menu_index == 0u) {
+        activateMainMenu();
+        return;
+    }
+    DmrTgPreset presets[DMR_TG_PRESET_MAX] = {};
+    const size_t count = DMR_GetTgPresets(presets, DMR_TG_PRESET_MAX);
+    const size_t idx = s_menu_index - 1u;
+    if (idx >= count) {
+        activateMainMenu();
+        return;
+    }
+    DmrConfig cfg = {};
+    DMR_GetConfig(&cfg);
+    cfg.tg_id = presets[idx].tg_id;
+    cfg.private_call = presets[idx].private_call;
+    (void)DMR_SetConfig(&cfg, true);
+    char msg[32];
+    snprintf(msg, sizeof(msg), "DMR %s %lu",
+             cfg.private_call ? "PC" : "TG",
+             static_cast<unsigned long>(cfg.tg_id));
+    setMenuMessage(msg);
+    buildMenuUi();
+}
+
+void confirmDmrServersMenu()
+{
+    if (s_menu_index == 0u) {
+        activateMainMenu();
+        return;
+    }
+    DmrServerPreset presets[DMR_SERVER_PRESET_MAX] = {};
+    const size_t count = DMR_GetServerPresets(presets, DMR_SERVER_PRESET_MAX);
+    const size_t idx = s_menu_index - 1u;
+    if (idx >= count) {
+        activateMainMenu();
+        return;
+    }
+    (void)DMR_SelectServerPreset(idx);
+    char msg[36];
+    snprintf(msg, sizeof(msg), "SRV %.18s",
+             presets[idx].name[0] != '\0' ? presets[idx].name : presets[idx].host);
+    setMenuMessage(msg);
+    buildMenuUi();
+}
+
 void confirmMainMenu()
 {
     if (s_menu_index >= kMainMenuActionCount) return;
@@ -5356,26 +5608,46 @@ void confirmMainMenu()
             s_menu_message[0] = '\0';
             buildHomeContent();
             break;
+        case MainMenuAction::CommMode: {
+            const CommMode cur = COMM_MODE_Get();
+            const CommMode next = (cur == COMM_MODE_NRL) ? COMM_MODE_DMR
+                                : (cur == COMM_MODE_DMR) ? COMM_MODE_FMO
+                                : COMM_MODE_NRL;
+            (void)COMM_MODE_Set(next, true);
+            setMenuMessage(next == COMM_MODE_DMR ? menuText("MODE -> DMR", "模式 -> DMR") :
+                           next == COMM_MODE_FMO ? menuText("MODE -> FMO", "模式 -> FMO") :
+                                                   menuText("MODE -> NRL", "模式 -> NRL"));
+            buildMenuUi();
+            break;
+        }
+        case MainMenuAction::DmrTg:
+            s_menu_page = MenuPage::DmrTgs;
+            s_menu_index = 0u;
+            buildMenuUi();
+            break;
+        case MainMenuAction::DmrServers:
+            s_menu_page = MenuPage::DmrServers;
+            s_menu_index = 0u;
+            buildMenuUi();
+            break;
         case MainMenuAction::PttMode: {
-            uint8_t mode = static_cast<uint8_t>((ESPNOW_LINK_GetPttMode() + 1u) % 3u);
+            uint8_t mode = static_cast<uint8_t>((ESPNOW_LINK_GetPttMode() + 1u) % 4u);
             bool ok = true;
-            if (mode == 1u && !ESPNOW_LINK_IsEnabled()) {
-                ok = ESPNOW_LINK_SetEnabled(true);
-            } else if (mode == 2u) {
-                FmoConfig fmo = {};
-                FMO_GetConfig(&fmo);
-                if (!fmo.enabled) {
-                    // Skip an unconfigured FMO target so the next press still
-                    // returns the physical button to NRL.
-                    mode = 0u;
-                } else if (!fmo.transmit) {
-                    fmo.transmit = true;
-                    ok = FMO_SetConfig(&fmo, true);
+            if (mode == 0u) {
+                (void)COMM_MODE_Set(COMM_MODE_NRL, true);
+            } else if (mode == 1u) {
+                if (!ESPNOW_LINK_IsEnabled()) {
+                    ok = ESPNOW_LINK_SetEnabled(true);
                 }
+            } else if (mode == 2u) {
+                (void)COMM_MODE_Set(COMM_MODE_FMO, true);
+            } else if (mode == 3u) {
+                (void)COMM_MODE_Set(COMM_MODE_DMR, true);
             }
             if (ok) {
                 ESPNOW_LINK_SetPttMode(mode);
-                setMenuMessage(mode == 2u ? "PTT -> FMO" :
+                setMenuMessage(mode == 3u ? "PTT -> DMR" :
+                               mode == 2u ? "PTT -> FMO" :
                                mode == 1u ? "PTT -> ESP-NOW" : "PTT -> NRL");
             } else {
                 setMenuMessage("PTT MODE CHANGE FAILED");
@@ -5991,6 +6263,8 @@ void processMenuInput(uint32_t now)
             leaveAprsDetailMenu();
         }
         else if (s_menu_page == MenuPage::FmoServers) confirmFmoServersMenu();
+        else if (s_menu_page == MenuPage::DmrTgs) confirmDmrTgsMenu();
+        else if (s_menu_page == MenuPage::DmrServers) confirmDmrServersMenu();
         else if (s_menu_page == MenuPage::Signaling) confirmSignalingMenu();
         else if (s_menu_page == MenuPage::Ctcss) confirmCtcssMenu();
         else if (s_menu_page == MenuPage::Mdc) confirmProtocolMenu(true);

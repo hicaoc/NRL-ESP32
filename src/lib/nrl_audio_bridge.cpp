@@ -490,6 +490,7 @@ static volatile NrlVideoRxHandler_t s_video_rx_handler = nullptr;
 // exactly one producer at a time.
 static volatile bool s_media_uplink_active = false;
 static volatile bool s_touch_ptt_held = false;
+static volatile bool s_runtime_active = true;
 
 // Captured-audio gate shared by the G.711 and Opus uplink paths: transmit
 // only while the radio squelch is open and outside the tail-suppression
@@ -1433,11 +1434,15 @@ static void bridgeTask(void *)
                                   s_last_peer_ip,
                                   s_last_peer_port);
                 if (packet_type == kNrlTypeVoice || packet_type == kNrlTypeServerVoice) {
-                    handleIncomingVoicePayload(payload, payload_size);
+                    if (s_runtime_active) {
+                        handleIncomingVoicePayload(payload, payload_size);
+                    }
                 } else if (packet_type == kNrlTypeTextMessage) {
                     handleIncomingTextMessagePayload(payload, payload_size);
                 } else if (packet_type == kNrlTypeOpusVoice) {
-                    handleIncomingOpusPayload(payload, payload_size);
+                    if (s_runtime_active) {
+                        handleIncomingOpusPayload(payload, payload_size);
+                    }
                 } else if (packet_type == kNrlTypeVideo) {
                     const NrlVideoRxHandler_t video_handler = s_video_rx_handler;
                     if (video_handler != nullptr) {
@@ -1520,7 +1525,8 @@ static void bridgeTask(void *)
             (now - s_last_rx_packet_ms) > currentRxPacketTimeoutMs()) {
             stopDownlinkPlayback();
         }
-        if ((now - s_last_heartbeat_ms) > static_cast<uint32_t>(NRL_AUDIO_HEARTBEAT_INTERVAL_MS)) {
+        if (s_runtime_active &&
+            (now - s_last_heartbeat_ms) > static_cast<uint32_t>(NRL_AUDIO_HEARTBEAT_INTERVAL_MS)) {
             sendHeartbeat();
             s_last_heartbeat_ms = now;
         }
@@ -1775,13 +1781,39 @@ uint8_t NRLAudioBridge_GetRxCodec(void)
 
 void NRLAudioBridge_SetPtt(const bool held)
 {
-    s_touch_ptt_held = held;
+    s_touch_ptt_held = held && s_runtime_active;
 }
 
 bool NRLAudioBridge_PttActive(void)
 {
+    if (!s_runtime_active) {
+        return false;
+    }
     return s_touch_ptt_held ||
            (ESPNOW_LINK_GetPttMode() == 0u && STATUS_IO_IsSqlActive());
+}
+
+void NRLAudioBridge_SetRuntimeActive(const bool active)
+{
+    s_runtime_active = active;
+    if (!active) {
+        s_touch_ptt_held = false;
+        if (s_downlink_playback_active && !ESPNOW_LINK_IsReceiving()) {
+            stopDownlinkPlayback();
+        }
+    } else {
+        s_last_heartbeat_ms = 0u; // send immediate heartbeat on mode return
+    }
+    AudioRouter_SetRoute(AUDIO_SRC_MIC, AUDIO_SINK_NRL_UPLINK, active);
+    AudioRouter_SetRoute(AUDIO_SRC_BT_HFP_MIC, AUDIO_SINK_NRL_UPLINK, active);
+    const bool bt = NRL_BtHfp_IsConnected();
+    AudioRouter_SetRoute(AUDIO_SRC_NRL_DOWNLINK, AUDIO_SINK_SPEAKER, active && !bt);
+    AudioRouter_SetRoute(AUDIO_SRC_NRL_DOWNLINK, AUDIO_SINK_BT_HFP, active && bt);
+}
+
+bool NRLAudioBridge_IsRuntimeActive(void)
+{
+    return s_runtime_active;
 }
 
 void NRLAudioBridge_ApplyConfig(bool restart_wifi, bool restart_udp)

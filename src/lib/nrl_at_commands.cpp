@@ -20,6 +20,9 @@
 #include "services/aprs_service.h"
 #include "services/display_notice.h"
 #include "services/espnow_link.h"
+#include "services/comm_mode.h"
+#include "services/dmr_directory.h"
+#include "services/dmr_service.h"
 #include "services/fmo_service.h"
 #include "services/fmo_qso.h"
 #include "services/fmo_station_broadcast.h"
@@ -2829,15 +2832,228 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
         return;
     }
 
+    // Active mutually exclusive network voice mode: AT+COMM_MODE=NRL|FMO|DMR|?
+    if (stringEqualsIgnoreCase(command.command, "COMM_MODE")) {
+        if (is_query) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                               "COMM_MODE", COMM_MODE_Name(COMM_MODE_Get()));
+            return;
+        }
+        CommMode target = COMM_MODE_COUNT;
+        if (stringEqualsIgnoreCase(command.value, "NRL")) target = COMM_MODE_NRL;
+        else if (stringEqualsIgnoreCase(command.value, "FMO")) target = COMM_MODE_FMO;
+        else if (stringEqualsIgnoreCase(command.value, "DMR")) target = COMM_MODE_DMR;
+        if (target == COMM_MODE_COUNT || !COMM_MODE_Set(target, true)) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                               "ERR", "COMM_MODE");
+            return;
+        }
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "COMM_MODE", COMM_MODE_Name(COMM_MODE_Get()));
+        return;
+    }
+
+    // DMR AMBE+2 configuration & live xombe benchmark:
+    //   AT+DMR?                  -> status + config summary
+    //   AT+DMR_SERVER=host:port  -> Homebrew MMDVM master
+    //   AT+DMR_PASS=password     -> Hotspot security password
+    //   AT+DMR_ID=4601234        -> 7-digit DMR subscriber ID
+    //   AT+DMR_ESSID=1           -> 0..99 ESSID suffix
+    //   AT+DMR_TG=46001          -> Talkgroup (prefix P e.g. P9990 for private call)
+    //   AT+DMR_SLOT=2            -> Timeslot 1 or 2
+    //   AT+DMR_CC=1              -> Color Code 1..15
+    //   AT+DMR_BENCH             -> Run 50-frame xombe encode/decode benchmark
+    if (stringEqualsIgnoreCase(command.command, "DMR")) {
+        DmrConfig cfg = {};
+        DmrLinkStatus st = {};
+        DMR_GetConfig(&cfg);
+        DMR_GetLinkStatus(&st);
+        char line[192];
+        snprintf(line, sizeof(line),
+                 "mode=%s state=%s host=%s:%u id=%lu essid=%u tg=%lu(%s) ts=%u cc=%u rx=%lu tx=%lu enc=%luus dec=%luus",
+                 COMM_MODE_Name(COMM_MODE_Get()), st.state_text, cfg.host,
+                 static_cast<unsigned>(cfg.port),
+                 static_cast<unsigned long>(cfg.dmr_id),
+                 static_cast<unsigned>(cfg.essid),
+                 static_cast<unsigned long>(cfg.tg_id),
+                 cfg.private_call ? "PC" : "TG",
+                 static_cast<unsigned>(cfg.slot),
+                 static_cast<unsigned>(cfg.color_code),
+                 static_cast<unsigned long>(st.rx_frames),
+                 static_cast<unsigned long>(st.tx_frames),
+                 static_cast<unsigned long>(st.enc_last_us),
+                 static_cast<unsigned long>(st.dec_last_us));
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DMR", line);
+        return;
+    }
+    if (stringEqualsIgnoreCase(command.command, "DMR_BENCH")) {
+        DmrBenchResult br = {};
+        if (!DMR_RunBenchmark(&br)) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                               "ERR", "DMR_BENCH");
+            return;
+        }
+        char line[160];
+        snprintf(line, sizeof(line),
+                 "frames=%lu quant=%s enc_avg=%luus enc_max=%luus dec_avg=%luus dec_max=%luus",
+                 static_cast<unsigned long>(br.frames),
+                 br.open_quant ? "OPEN" : "CLOSED",
+                 static_cast<unsigned long>(br.enc_avg_us),
+                 static_cast<unsigned long>(br.enc_max_us),
+                 static_cast<unsigned long>(br.dec_avg_us),
+                 static_cast<unsigned long>(br.dec_max_us));
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DMR_BENCH", line);
+        return;
+    }
+    if (stringEqualsIgnoreCase(command.command, "DMR_LOOKUP")) {
+        unsigned long id = 0UL;
+        if (is_query || !parseUnsignedValue(command.value, &id) || id == 0UL || id > 16777215UL) {
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                               "ERR", "DMR_LOOKUP");
+            return;
+        }
+        char cs[16] = {};
+        const bool hit = DMR_Dir_Lookup(static_cast<uint32_t>(id), cs, sizeof(cs));
+        char out_val[32];
+        snprintf(out_val, sizeof(out_val), "%lu=%s", id, hit ? cs : "PENDING");
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DMR_LOOKUP", out_val);
+        return;
+    }
+    if (stringEqualsIgnoreCase(command.command, "DMR_DIR_SYNC")) {
+        if (is_query) {
+            DmrDirStatus ds = {};
+            DMR_Dir_GetStatus(&ds);
+            char out_val[96];
+            snprintf(out_val, sizeof(out_val), "db=%lu cache=%lu updating=%u kb=%lu matched=%lu st=%s",
+                     static_cast<unsigned long>(ds.db_count),
+                     static_cast<unsigned long>(ds.cache_count),
+                     ds.updating ? 1u : 0u,
+                     static_cast<unsigned long>(ds.progress_kb),
+                     static_cast<unsigned long>(ds.matched_count),
+                     ds.status_text);
+            appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                               "DMR_DIR_SYNC", out_val);
+            return;
+        }
+        const DmrDirScope scope = stringEqualsIgnoreCase(command.value, "ASIA")
+                                      ? DMR_DIR_SCOPE_ASIA
+                                      : DMR_DIR_SCOPE_CN_HK_TW;
+        const bool started = DMR_Dir_StartUpdate(scope);
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DMR_DIR_SYNC", started ? "STARTED" : "BUSY_OR_OFFLINE");
+        return;
+    }
+    if (stringEqualsIgnoreCase(command.command, "DMR_SERVER")) {
+        DmrConfig cfg = {};
+        DMR_GetConfig(&cfg);
+        if (!is_query) {
+            const char *colon = strrchr(command.value, ':');
+            if (colon != nullptr) {
+                const size_t hlen = static_cast<size_t>(colon - command.value);
+                const size_t copy = hlen < DMR_HOST_MAX ? hlen : DMR_HOST_MAX;
+                memcpy(cfg.host, command.value, copy);
+                cfg.host[copy] = '\0';
+                unsigned long p = 0UL;
+                if (parseUnsignedValue(colon + 1, &p) && p >= 1UL && p <= 65535UL) {
+                    cfg.port = static_cast<uint16_t>(p);
+                }
+            } else {
+                snprintf(cfg.host, sizeof(cfg.host), "%.*s",
+                         static_cast<int>(sizeof(cfg.host) - 1u), command.value);
+            }
+            (void)DMR_SetConfig(&cfg, true);
+        }
+        char val[96];
+        snprintf(val, sizeof(val), "%s:%u", cfg.host, static_cast<unsigned>(cfg.port));
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DMR_SERVER", val);
+        return;
+    }
+    if (stringEqualsIgnoreCase(command.command, "DMR_CALL")) {
+        DmrConfig cfg = {};
+        DMR_GetConfig(&cfg);
+        if (!is_query) {
+            snprintf(cfg.callsign, sizeof(cfg.callsign), "%.*s",
+                     static_cast<int>(sizeof(cfg.callsign) - 1u), command.value);
+            (void)DMR_SetConfig(&cfg, true);
+            DMR_GetConfig(&cfg);
+        }
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DMR_CALL", cfg.callsign[0] != '\0' ? cfg.callsign : "N0CALL");
+        return;
+    }
+    if (stringEqualsIgnoreCase(command.command, "DMR_PASS")) {
+        DmrConfig cfg = {};
+        DMR_GetConfig(&cfg);
+        if (!is_query) {
+            snprintf(cfg.password, sizeof(cfg.password), "%.*s",
+                     static_cast<int>(sizeof(cfg.password) - 1u), command.value);
+            (void)DMR_SetConfig(&cfg, true);
+        }
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           "DMR_PASS", "OK");
+        return;
+    }
+    if (stringEqualsIgnoreCase(command.command, "DMR_ID") ||
+        stringEqualsIgnoreCase(command.command, "DMR_ESSID") ||
+        stringEqualsIgnoreCase(command.command, "DMR_TG") ||
+        stringEqualsIgnoreCase(command.command, "DMR_SLOT") ||
+        stringEqualsIgnoreCase(command.command, "DMR_CC")) {
+        DmrConfig cfg = {};
+        DMR_GetConfig(&cfg);
+        if (!is_query) {
+            const char *val_str = command.value;
+            bool priv_prefix = false;
+            if (stringEqualsIgnoreCase(command.command, "DMR_TG") &&
+                (val_str[0] == 'P' || val_str[0] == 'p')) {
+                priv_prefix = true;
+                ++val_str;
+            }
+            unsigned long v = 0UL;
+            if (!parseUnsignedValue(val_str, &v)) {
+                appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                                   "ERR", command.command);
+                return;
+            }
+            if (stringEqualsIgnoreCase(command.command, "DMR_ID") && v <= 16777215UL) cfg.dmr_id = static_cast<uint32_t>(v);
+            else if (stringEqualsIgnoreCase(command.command, "DMR_ESSID") && v <= 99UL) cfg.essid = static_cast<uint8_t>(v);
+            else if (stringEqualsIgnoreCase(command.command, "DMR_TG") && v >= 1UL && v <= 16777215UL) {
+                cfg.tg_id = static_cast<uint32_t>(v);
+                cfg.private_call = priv_prefix;
+            }
+            else if (stringEqualsIgnoreCase(command.command, "DMR_SLOT") && (v == 1UL || v == 2UL)) cfg.slot = static_cast<uint8_t>(v);
+            else if (stringEqualsIgnoreCase(command.command, "DMR_CC") && v >= 1UL && v <= 15UL) cfg.color_code = static_cast<uint8_t>(v);
+            else {
+                appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                                   "ERR", command.command);
+                return;
+            }
+            (void)DMR_SetConfig(&cfg, true);
+        }
+        char out_val[24];
+        if (stringEqualsIgnoreCase(command.command, "DMR_ID")) snprintf(out_val, sizeof(out_val), "%lu", static_cast<unsigned long>(cfg.dmr_id));
+        else if (stringEqualsIgnoreCase(command.command, "DMR_ESSID")) snprintf(out_val, sizeof(out_val), "%u", static_cast<unsigned>(cfg.essid));
+        else if (stringEqualsIgnoreCase(command.command, "DMR_TG")) snprintf(out_val, sizeof(out_val), "%s%lu", cfg.private_call ? "P" : "", static_cast<unsigned long>(cfg.tg_id));
+        else if (stringEqualsIgnoreCase(command.command, "DMR_SLOT")) snprintf(out_val, sizeof(out_val), "%u", static_cast<unsigned>(cfg.slot));
+        else snprintf(out_val, sizeof(out_val), "%u", static_cast<unsigned>(cfg.color_code));
+        appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
+                           command.command, out_val);
+        return;
+    }
+
     // Physical/user PTT target:
     //   AT+PTT_MODE=NRL     -> existing NRL uplink behavior
     //   AT+PTT_MODE=ESPNOW  -> the same PTT/SQL gate broadcasts over ESP-NOW
     //   AT+PTT_MODE=FMO     -> the same PTT/SQL gate transmits to FMO
+    //   AT+PTT_MODE=DMR     -> the same PTT/SQL gate transmits to DMR
     if (stringEqualsIgnoreCase(command.command, "PTT_MODE")) {
         if (is_query) {
             const uint8_t mode = ESPNOW_LINK_GetPttMode();
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
-                               "PTT_MODE", mode == 2u ? "FMO" : mode == 1u ? "ESPNOW" : "NRL");
+                               "PTT_MODE", mode == 3u ? "DMR" : mode == 2u ? "FMO" : mode == 1u ? "ESPNOW" : "NRL");
             return;
         }
         uint8_t mode = 0xFFu;
@@ -2850,35 +3066,29 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
             mode = 1u;
         } else if (stringEqualsIgnoreCase(command.value, "FMO")) {
             mode = 2u;
+        } else if (stringEqualsIgnoreCase(command.value, "DMR")) {
+            mode = 3u;
         }
-        if (mode > 2u) {
+        if (mode > 3u) {
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
                                "ERR", "PTT_MODE");
             return;
         }
-        if (mode == 1u && !ESPNOW_LINK_IsEnabled() &&
-            !ESPNOW_LINK_SetEnabled(true)) {
+        if (mode == 0u) {
+            (void)COMM_MODE_Set(COMM_MODE_NRL, true);
+        } else if (mode == 1u && !ESPNOW_LINK_IsEnabled() &&
+                   !ESPNOW_LINK_SetEnabled(true)) {
             appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
                                "ERR", "ESPNOW");
             return;
-        }
-        if (mode == 2u) {
-            FmoConfig fmo = {};
-            FMO_GetConfig(&fmo);
-            bool fmo_ready = fmo.enabled;
-            if (fmo_ready && !fmo.transmit) {
-                fmo.transmit = true;
-                fmo_ready = FMO_SetConfig(&fmo, true);
-            }
-            if (!fmo_ready) {
-                appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
-                                   "ERR", "FMO");
-                return;
-            }
+        } else if (mode == 2u) {
+            (void)COMM_MODE_Set(COMM_MODE_FMO, true);
+        } else if (mode == 3u) {
+            (void)COMM_MODE_Set(COMM_MODE_DMR, true);
         }
         ESPNOW_LINK_SetPttMode(mode);
         appendKeyValueLine(result->payload, sizeof(result->payload), &result->payload_size,
-                           "PTT_MODE", mode == 2u ? "FMO" : mode == 1u ? "ESPNOW" : "NRL");
+                           "PTT_MODE", mode == 3u ? "DMR" : mode == 2u ? "FMO" : mode == 1u ? "ESPNOW" : "NRL");
         return;
     }
 
