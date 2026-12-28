@@ -387,6 +387,18 @@ a:hover {
   border-color: transparent;
 }
 
+.pill-rx {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: var(--ok);
+  font-weight: 700;
+}
+
+.pill-rx .dot {
+  background: var(--ok);
+  animation: callerPulse 1.1s ease-in-out infinite;
+}
+
 .ip-chip {
   font-size: 12px;
   color: var(--muted);
@@ -576,6 +588,119 @@ input[type=radio] {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.caller-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-lg);
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-sm);
+  transition: border-color .2s ease, background .2s ease, box-shadow .2s ease;
+}
+
+.caller-card.is-live {
+  border-color: var(--ok);
+  border-left-color: var(--ok);
+  background: linear-gradient(135deg, var(--ok-soft) 0%, var(--surface) 65%);
+  box-shadow: 0 0 0 2px var(--ok-soft);
+}
+
+.caller-card.is-live .caller-callsign {
+  color: var(--ok);
+}
+
+.caller-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 210px;
+}
+
+.caller-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.caller-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.caller-callsign-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.caller-callsign {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.caller-meta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.caller-history-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 180px;
+  flex: 1;
+  max-width: 420px;
+}
+
+.caller-history-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.caller-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.caller-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.caller-chip small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+@keyframes callerPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
 }
 
 .dash-grid {

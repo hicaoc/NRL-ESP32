@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NRL-ESP32 Complete Illustrated User &amp; Expert Manual (v0.8.134)</title>
+<style>
+:root {
+  --bg: #f8fafc; --surface: #ffffff; --surface2: #f1f5f9;
+  --ink: #0f172a; --muted: #475569; --border: #e2e8f0;
+  --accent: #0284c7; --accent-soft: #e0f2fe;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1120; --surface: #111827; --surface2: #1e293b;
+    --ink: #f1f5f9; --muted: #94a3b8; --border: #273548;
+    --accent: #38bdf8; --accent-soft: rgba(56,189,248,.14);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif; background: var(--bg); color: var(--ink); line-height: 1.65; }
+.layout { display: flex; min-height: 100vh; }
+.toc { width: 274px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); padding: 18px 14px; }
+.toc h2 { margin: 0 0 10px 10px; font-size: 15px; color: var(--accent); }
+.lang-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; margin-bottom: 12px; border-radius: 8px; background: var(--surface2); font-size: 12.5px; }
+.lang-bar strong { color: var(--ink); }
+.lang-bar a { padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); text-decoration: none; font-weight: 600; }
+.toc > a { display: block; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 13.5px; margin-bottom: 3px; }
+.toc > a:hover { background: var(--accent-soft); color: var(--accent); }
+.main { flex: 1; max-width: 980px; margin: 0 auto; padding: 28px 34px 80px; min-width: 0; }
+.chapter { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 26px 30px; margin-bottom: 24px; }
+h1 { margin-top: 0; font-size: 24px; border-bottom: 2px solid var(--accent-soft); padding-bottom: 10px; }
+h2 { margin-top: 26px; font-size: 18px; color: var(--accent); }
+h3 { margin-top: 18px; font-size: 15.5px; }
+p, li { font-size: 14.5px; }
+a { color: var(--accent); }
+code { font-family: Consolas,ui-monospace,monospace; font-size: .9em; background: var(--surface2); padding: 2px 5px; border-radius: 4px; }
+pre.code-block { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; }
+pre.code-block code { background: none; padding: 0; color: inherit; }
+blockquote { margin: 14px 0; padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; font-size: 13.5px; }
+.tbl-wrap { overflow-x: auto; margin: 14px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+th { background: var(--surface2); font-weight: 700; }
+figure.svg-fig { margin: 18px 0; text-align: center; }
+figure.svg-fig svg { max-width: 100%; height: auto; border-radius: 12px; }
+figure.photo-fig { margin: 0; text-align: center; }
+figure.photo-fig img { max-width: 100%; max-height: 240px; border-radius: 10px; border: 1px solid var(--border); object-fit: cover; }
+figcaption { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 16px 0; }
+.mermaid-box { margin: 16px 0; border: 1px dashed var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface2); }
+.mermaid-tag { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+.mermaid-src { margin: 0; font-family: Consolas,monospace; font-size: 12px; white-space: pre-wrap; color: var(--ink); }
+hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+@media (max-width: 860px) {
+  .layout { flex-direction: column; }
+  .toc { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 4px; }
+  .toc h2, .lang-bar { width: 100%; }
+  .main { padding: 14px; }
+  .chapter { padding: 18px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc">
+    <h2>NRL-ESP32 Manual</h2>
+    <div class="lang-bar"><strong>English</strong><a href="NRL-ESP32-Manual.html">切换至中文</a></div>
+    <a href="#overview">Overview &amp; Quick Map</a><a href="#ch01">Ch. 1: Hardware &amp; Pinouts</a><a href="#ch02">Ch. 2: Flashing &amp; Cloud OTA</a><a href="#ch03">Ch. 3: Wi-Fi &amp; 4G Cellular</a><a href="#ch04">Ch. 4: NRL / DMR / FMO Modes</a><a href="#ch05">Ch. 5: Audio DSP &amp; Radio Wiring</a><a href="#ch06">Ch. 6: APRS / Signaling / Media</a><a href="#ch07">Ch. 7: Screen &amp; AT Console</a><a href="#ch08">Ch. 8: Troubleshooting &amp; Dev</a><a href="#api">Appendix: Third-Party Web API</a>
+  </nav>
+  <main class="main">
+    <section class="chapter" id="overview"><h1>NRL-ESP32 Complete Illustrated User &amp; Expert Manual</h1>
+<blockquote><strong>Language / 语言</strong>：<a href="NRL-ESP32-Manual.html">中文</a> | <strong>English</strong><br><strong>Offline Single-File HTML Manual</strong>: <a href="../NRL-ESP32-Manual.en.html">NRL-ESP32-Manual.en.html</a> (<a href="../NRL-ESP32-Manual.html">中文 HTML</a>)<br><strong>Dual-Track Design</strong>:<br>- <strong>Beginner Track</strong>: Go from unboxing to your first on-air QSO in 5 minutes — web flash, 3-step phone setup, callsign, PTT.<br>- <strong>Expert Track</strong>: Gain staging (ES8311/ES7210), VOX/AEC tuning, ML307R 4G AT-Socket internals, DMR <code>xombe</code> AMBE + RadioID, APRS 6-way iGate loop prevention, serial AT console, and third-party Web API development.</blockquote>
+<hr>
+<h2>Manual Chapter Directory</h2>
+<div class="tbl-wrap"><table><thead><tr><th>Chapter</th><th>Link</th><th>Beginner Topics</th><th>Expert Topics</th><th>Visuals</th></tr></thead><tbody><tr><td><strong>Ch. 1</strong></td><td><a href="#ch01">01-hardware-selection.md</a></td><td>9-board comparison, LEDs &amp; buttons</td><td>ESP32-S3 vs S31 architecture, GPIO differences, headphone detect</td><td>Board photos + <a href="../assets/gezipai-4g-screen-layout.en.svg">Gezipai 4G Diagram</a></td></tr><tr><td><strong>Ch. 2</strong></td><td><a href="#ch02">02-flashing-and-ota.md</a></td><td>1-click browser Web Flash (<code>ota.nrlptt.com</code>) &amp; OTA</td><td><code>esptool</code> flashing, native ESP-IDF builds, 3 reset/recovery modes</td><td>Flash &amp; reset matrix</td></tr><tr><td><strong>Ch. 3</strong></td><td><a href="#ch03">03-quick-setup-network.md</a></td><td>3-step phone setup, 5-profile Wi-Fi, plug-and-play 4G SIM</td><td>Captive DNS, static IP, ML307R AT-Socket routing &amp; keep-AP</td><td><a href="../assets/setup-3steps.en.svg">3-Step Setup</a> + state diagram</td></tr><tr><td><strong>Ch. 4</strong></td><td><a href="#ch04">04-comm-modes.md</a></td><td>Exclusive <strong>NRL / DMR / FMO</strong> switching, live caller card</td><td>NRL UDP, DMR Homebrew + <code>xombe</code> + RadioID DB, FMO certs</td><td>3-mode comparison table</td></tr><tr><td><strong>Ch. 5</strong></td><td><a href="#ch05">05-audio-and-rf-wiring.md</a></td><td>Live VU tuning, VOX quick setup, 2900W offline loopback</td><td>ES8311/ES7210 gain staging, AEC/NSNET2, 3188/2900W polarity</td><td><a href="../assets/audio-dsp-pipeline.en.svg">Audio DSP</a> + <a href="../assets/radio-wiring-guide.en.svg">Radio Wiring</a></td></tr><tr><td><strong>Ch. 6</strong></td><td><a href="#ch06">06-aprs-signaling-media.md</a></td><td>APRS beacons, CW/MDC/DTMF/CTCSS, media/nanny, ESP-NOW</td><td>6-way APRS iGate loop prevention, RF AFSK+VOX, AudioFocus</td><td>6-way APRS topology</td></tr><tr><td><strong>Ch. 7</strong></td><td><a href="#ch07">07-screen-and-at-console.md</a></td><td>Screen layout, 4-button menu &amp; fast DMR TG switching</td><td>Full serial &amp; remote AT command reference, security isolation</td><td>Keymap &amp; AT tables</td></tr><tr><td><strong>Ch. 8</strong></td><td><a href="#ch08">08-troubleshooting-api.md</a></td><td>30-second troubleshooting tree &amp; top 12 FAQs</td><td>Heap/DMA architecture, anti-reset serial tips, <a href="#api">Web API</a></td><td>Troubleshooting tree</td></tr></tbody></table></div>
+<hr>
+<h2>System Architecture at a Glance</h2>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid Architecture / Flow Diagram</div><pre class="mermaid-src">flowchart LR
+    subgraph Input[&quot;Audio &amp; Keying Inputs&quot;]
+        MIC[&quot;Mic / Radio RX&lt;br/&gt;ES7210 / ES8311 ADC&quot;]
+        PTT[&quot;PTT (IO2) / SQL / VOX / Web PTT&quot;]
+    end
+
+    subgraph DSP[&quot;Real-Time Audio DSP (Core 1)&quot;]
+        HPF[&quot;200Hz HPF&quot;] --&gt; AEC[&quot;esp-sr AEC + NSNET2&quot;] --&gt; GAIN[&quot;PCM Gain / VOX Gate&quot;]
+    end
+
+    subgraph Modes[&quot;Primary Voice Modes (Mutually Exclusive)&quot;]
+        NRL[&quot;NRL Mode&lt;br/&gt;G.711 / Opus UDP:60050&quot;]
+        DMR[&quot;DMR Mode&lt;br/&gt;xombe AMBE + Homebrew UDP&quot;]
+        FMO[&quot;FMO-V4 Mode&lt;br/&gt;MQTT/TLS + Opus&quot;]
+    end
+
+    subgraph Ext[&quot;Optional Extension Modules (Off by Default)&quot;]
+        APRS[&quot;APRS / AFSK / iGate&quot;]
+        SIG[&quot;CW / MDC1200 / DTMF / CTCSS&quot;]
+        NOW[&quot;ESP-NOW Off-Grid Intercom&quot;]
+    end
+
+    subgraph Net[&quot;Multi-Path Transport&quot;]
+        WIFI[&quot;Wi-Fi STA / Eth (lwIP)&quot;]
+        CELL[&quot;ML307R 4G (921600bps AT-Socket)&quot;]
+    end
+
+    MIC --&gt; DSP
+    PTT --&gt; Modes
+    DSP --&gt; Modes
+    DSP --&gt; Ext
+    Modes --&gt; Net
+    APRS --&gt; Net
+    Modes --&gt; SPK[&quot;ES8311 DAC → Speaker PA / Headphones (GPIO16 Auto-Switch)&quot;]</pre></div></section><section class="chapter" id="ch01"><h1>Chapter 1: Hardware Selection, Unboxing &amp; GPIO Overview</h1>
+<hr>
+<h2>1. Beginner Guide: Choosing the Right Board</h2>
+<p>One unified NRL-ESP32 codebase supports <strong>9 hardware targets</strong> (6 × ESP32-S3 + 3 × ESP32-S31):</p>
+<div class="tbl-wrap"><table><thead><tr><th>Goal</th><th>Recommended Board</th><th>Key Highlights</th></tr></thead><tbody><tr><td>Pocket portable Wi-Fi transceiver</td><td><strong><code>gezipai</code></strong></td><td>240×240 ST7789 color LCD, battery, ES7210+ES8311 audio, 4 tactile keys</td></tr><tr><td>True outdoor handheld with no Wi-Fi needed</td><td><strong><code>gezipai_4g</code></strong></td><td>Onboard <strong>ML307R 4G LTE Cat.1</strong> modem + 3.5mm headphone insert auto-mute</td></tr><tr><td>Handheld with built-in UHF analog RF + internet bridge</td><td><strong><code>bh4tdv_rf</code></strong></td><td>BI4UMD mainboard + companion RF board (SR-110U) + compass/AHT20</td></tr><tr><td>Fixed Moto 3188 mobile radio gateway</td><td><strong><code>bh4tdv</code></strong></td><td>Dedicated 3188 interface, 3-bit channel selector (0–7), SCI serial</td></tr><tr><td>Dual-radio gateway + offline audio self-test</td><td><strong><code>bh4tdv_2900w</code></strong></td><td>Dual PTT/SQL with invertible polarity, offline LOOP test button (<code>IO1</code>)</td></tr><tr><td>Desktop touch screen + web radio / BT headset / AI</td><td><strong><code>s31_korvo</code></strong> / <strong><code>esp_mosaico</code></strong></td><td>ESP32-S31 platform with 800×480 RGB or 480×480 QSPI AMOLED touchscreen</td></tr><tr><td>Rack/shack wired Gigabit Ethernet reliability</td><td><strong><code>s31_function_coreboard</code></strong></td><td>ESP32-S31 + YT8531 Gigabit Ethernet (with automatic Wi-Fi fallback)</td></tr></tbody></table></div>
+<h3>Hardware Showcase</h3>
+<div class="photo-grid"><figure class="photo-fig"><img src="../gezipai.jpg" alt="Gezipai ESP32-S3 Portable Terminal" loading="lazy"><figcaption>Gezipai ESP32-S3 Portable Terminal</figcaption></figure><figure class="photo-fig"><img src="../NRL3188.jpg" alt="BH4TDV NRL-3188 Control Board" loading="lazy"><figcaption>BH4TDV NRL-3188 Control Board</figcaption></figure><figure class="photo-fig"><img src="../main2.jpg" alt="ESP32-S31 Korvo Touch Interface" loading="lazy"><figcaption>ESP32-S31 Korvo Touch Interface</figcaption></figure></div>
+<div class="photo-grid"><figure class="photo-fig"><img src="../ESP32-S31-Korvo-1.png" alt="ESP32-S31-Korvo-1" loading="lazy"><figcaption>ESP32-S31-Korvo-1</figcaption></figure><figure class="photo-fig"><img src="../ESP32-S31-Function-CoreBoard-1.png" alt="ESP32-S31-Function-CoreBoard-1" loading="lazy"><figcaption>ESP32-S31-Function-CoreBoard-1</figcaption></figure></div>
+<hr>
+<h2>2. Gezipai 4G Display, Buttons &amp; Peripherals Diagram</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" font-family="'Segoe UI',system-ui,sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="880" height="420" rx="16" fill="url(#bg)"/>
+  <text x="440" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Gezipai 4G (gezipai_4g) Display, Buttons &amp; Hardware Overview</text>
+
+  <rect x="295" y="58" width="290" height="330" rx="22" fill="#334155" stroke="#64748b" stroke-width="2" filter="url(#shadow)"/>
+  <rect x="320" y="84" width="240" height="240" rx="8" fill="#020617" stroke="#475569" stroke-width="2"/>
+
+  <rect x="322" y="86" width="236" height="32" rx="4" fill="#0f172a"/>
+  <rect x="322" y="118" width="236" height="2" fill="#38bdf8"/>
+  <text x="328" y="107" fill="#22c55e" font-size="12" font-family="monospace" font-weight="700">-55dB 9</text>
+  <text x="392" y="107" fill="#22c55e" font-size="12" font-family="monospace" font-weight="700">4G -71dB</text>
+  <text x="478" y="107" fill="#cbd5e1" font-size="12" font-family="monospace">80%</text>
+  <text x="518" y="107" fill="#38bdf8" font-size="12" font-family="monospace">92%</text>
+
+  <text x="440" y="148" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">NRL STANDBY</text>
+  <text x="440" y="186" text-anchor="middle" fill="#f8fafc" font-size="28" font-family="monospace" font-weight="800">BG4XYZ-7</text>
+  <text x="440" y="210" text-anchor="middle" fill="#94a3b8" font-size="12">js.nrlptt.com · G.711</text>
+  <text x="440" y="246" text-anchor="middle" fill="#e2e8f0" font-size="24" font-family="monospace" font-weight="700">21:35:08</text>
+  <rect x="364" y="260" width="152" height="22" rx="11" fill="#14532d" stroke="#22c55e" stroke-width="1"/>
+  <text x="440" y="275" text-anchor="middle" fill="#86efac" font-size="11" font-weight="700">RX: BH4RPN-67</text>
+
+  <rect x="322" y="294" width="236" height="28" rx="4" fill="#0f172a"/>
+  <text x="330" y="313" fill="#7dd3fc" font-size="12" font-family="monospace">192.168.31.210</text>
+  <text x="498" y="313" fill="#94a3b8" font-size="12" font-family="monospace">18/12</text>
+
+  <circle cx="355" cy="356" r="6" fill="#38bdf8"/>
+  <text x="368" y="360" fill="#cbd5e1" font-size="11">NET LED (IO13)</text>
+  <rect x="470" y="346" width="66" height="20" rx="5" fill="#1e293b" stroke="#64748b"/>
+  <text x="503" y="360" text-anchor="middle" fill="#e2e8f0" font-size="10">USB-C</text>
+
+  <rect x="285" y="128" width="10" height="44" rx="3" fill="#ef4444"/>
+  <rect x="285" y="196" width="10" height="32" rx="3" fill="#38bdf8"/>
+  <rect x="285" y="242" width="10" height="32" rx="3" fill="#38bdf8"/>
+  <rect x="285" y="294" width="10" height="28" rx="3" fill="#f59e0b"/>
+  <rect x="585" y="132" width="12" height="30" rx="3" fill="#a855f7"/>
+  <rect x="585" y="208" width="12" height="58" rx="3" fill="#22c55e"/>
+
+  <g stroke-width="1.5" fill="none">
+    <path d="M285 150 L248 150" stroke="#ef4444"/>
+    <path d="M285 212 L248 212" stroke="#38bdf8"/>
+    <path d="M285 258 L248 258" stroke="#38bdf8"/>
+    <path d="M285 308 L248 308" stroke="#f59e0b"/>
+    <path d="M558 102 L622 86" stroke="#22c55e"/>
+    <path d="M597 147 L622 147" stroke="#a855f7"/>
+    <path d="M597 237 L622 237" stroke="#22c55e"/>
+    <path d="M558 308 L622 326" stroke="#7dd3fc"/>
+  </g>
+  <g font-size="11.5">
+    <rect x="20" y="124" width="228" height="50" rx="8" fill="#1e293b" stroke="#ef4444"/>
+    <text x="32" y="144" fill="#fca5a5" font-weight="700">PTT Key · GPIO2</text>
+    <text x="32" y="161" fill="#cbd5e1" font-size="10.5">Hold to TX (NRL/DMR/FMO) / Menu OK</text>
+
+    <rect x="20" y="188" width="228" height="44" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+    <text x="32" y="207" fill="#7dd3fc" font-weight="700">VOL + / Up · GPIO18</text>
+    <text x="32" y="223" fill="#cbd5e1" font-size="10.5">Volume up / Navigate menu up</text>
+
+    <rect x="20" y="240" width="228" height="44" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+    <text x="32" y="259" fill="#7dd3fc" font-weight="700">VOL - / Down · GPIO8</text>
+    <text x="32" y="275" fill="#cbd5e1" font-size="10.5">Volume down / Navigate menu down</text>
+
+    <rect x="20" y="292" width="228" height="52" rx="8" fill="#1e293b" stroke="#f59e0b"/>
+    <text x="32" y="312" fill="#fcd34d" font-weight="700">BOOT / Menu · GPIO0</text>
+    <text x="32" y="328" fill="#cbd5e1" font-size="10.5">Short press menu · Hold 5s reset Wi-Fi</text>
+
+    <rect x="622" y="60" width="238" height="54" rx="8" fill="#1e293b" stroke="#22c55e"/>
+    <text x="634" y="80" fill="#86efac" font-weight="700">Dual-Link Top Status Bar</text>
+    <text x="634" y="98" fill="#cbd5e1" font-size="10.5">Wi-Fi RSSI/Ch · 4G RSSI · Vol · Batt</text>
+
+    <rect x="622" y="124" width="238" height="54" rx="8" fill="#1e293b" stroke="#a855f7"/>
+    <text x="634" y="144" fill="#d8b4fe" font-weight="700">3.5mm Headphone · GPIO16</text>
+    <text x="634" y="162" fill="#cbd5e1" font-size="10.5">Auto-mutes speaker PA (GPIO46) on plug</text>
+
+    <rect x="622" y="190" width="238" height="86" rx="8" fill="#1e293b" stroke="#22c55e"/>
+    <text x="634" y="210" fill="#86efac" font-weight="700">Onboard ML307R 4G Cat.1 Modem</text>
+    <text x="634" y="228" fill="#cbd5e1" font-size="10.5">UART1: TX=IO1 · RX=IO42 · 921600bps</text>
+    <text x="634" y="244" fill="#cbd5e1" font-size="10.5">PWR=IO17 (Held High) · AT-Socket Engine</text>
+    <text x="634" y="260" fill="#cbd5e1" font-size="10.5">LTE Clock Sync + Keep-AP on 4G-Only</text>
+
+    <rect x="622" y="294" width="238" height="62" rx="8" fill="#1e293b" stroke="#7dd3fc"/>
+    <text x="634" y="314" fill="#7dd3fc" font-weight="700">Bottom Bar &amp; Internal Bus</text>
+    <text x="634" y="332" fill="#cbd5e1" font-size="10.5">Active IP (Wi-Fi or 4G) &amp; Dual-Core CPU%</text>
+    <text x="634" y="348" fill="#cbd5e1" font-size="10.5">I2C: SCL=47 SDA=38 (ES8311 + ES7210)</text>
+  </g>
+</svg>
+<figcaption>Gezipai 4G Display and Pinout Diagram</figcaption></figure></p>
+<h3>Status LED Quick Reference</h3>
+<ul>
+<li><strong>NET LED (Blue)</strong>: Fast blink = offline / reconnecting / Config AP mode; Solid = network connected and linked to server.</li>
+<li><strong>PTT LED (Red)</strong>: Lit while transmitting locally or keying an attached external radio.</li>
+<li><strong>SQL / AUDIO LED (Green)</strong>: Lit while receiving radio squelch or inbound network audio.</li>
+<li><strong>4G Modem LED (Green, <code>gezipai_4g</code>)</strong>: Slow blink = registered/online on LTE; Off = modem powered down.</li>
+</ul>
+<hr>
+<h2>3. Expert Deep-Dive: Pinout Differences &amp; Memory Rules</h2>
+<h3>3.1 <code>gezipai</code> vs <code>gezipai_4g</code> Critical GPIO Differences</h3>
+<blockquote><strong>Important</strong>: Even though both boards use ESP32-S3 + ES8311/ES7210 + ST7789, their <strong>buttons, LCD SPI pins, and UART1</strong> are completely different. Always flash the matching build target!</blockquote>
+<div class="tbl-wrap"><table><thead><tr><th>Function</th><th><code>gezipai</code> (Wi-Fi)</th><th><code>gezipai_4g</code> (ESP32-S3-AI-2E)</th><th>Notes</th></tr></thead><tbody><tr><td><strong>PTT Key</strong></td><td><code>GPIO18</code></td><td><strong><code>GPIO2</code></strong></td><td>Active-low</td></tr><tr><td><strong>VOL+ / VOL-</strong></td><td><code>GPIO1</code> / <code>GPIO2</code></td><td><strong><code>GPIO18</code></strong> / <strong><code>GPIO8</code></strong></td><td>Dual-use menu Up / Down</td></tr><tr><td><strong>I2C Audio Bus</strong></td><td><code>SCL=47</code>, <code>SDA=38</code></td><td><code>SCL=47</code>, <code>SDA=38</code></td><td>ES8311 (<code>0x18</code>) + ES7210 (<code>0x40</code>)</td></tr><tr><td><strong>I2S Audio</strong></td><td>MCLK=40, BCLK=39, DOUT=48, WS=45, DIN=21</td><td>Identical</td><td>Full-duplex 8k/16kHz</td></tr><tr><td><strong>Speaker PA Enable</strong></td><td><code>GPIO46</code></td><td><code>GPIO46</code></td><td>Auto-muted when headphones plugged in</td></tr><tr><td><strong>Headphone Detect</strong></td><td>None</td><td><strong><code>GPIO16</code></strong> (Active-low)</td><td>100 ms debounce</td></tr><tr><td><strong>ST7789 LCD SPI</strong></td><td>SCLK=7, MOSI=6, DC=16, CS=15, RST=5, BL=4</td><td><strong>SCLK=4, MOSI=5, DC=6, CS=7, RST=15, BL=9</strong></td><td>40 MHz SPI + internal DMA buffer</td></tr><tr><td><strong>ML307R 4G Modem</strong></td><td>None</td><td><strong>UART1 TX=1, RX=42, PWR=17 (High)</strong></td><td>Detach JTAG on GPIO42 via <code>gpio_reset_pin</code></td></tr><tr><td><strong>Battery ADC</strong></td><td><code>GPIO3</code> (1:2 divider)</td><td><code>GPIO3</code> (1:2 divider)</td><td>Calibratable via Web <code>/battery</code></td></tr></tbody></table></div>
+<h3>3.2 Memory &amp; Flash Architecture</h3>
+<ul>
+<li><strong>Internal DRAM vs PSRAM</strong>: Every task that touches NVS, LittleFS, or SPI Flash runs with an <strong>internal DRAM stack</strong>. Large buffers (audio queues, 4G socket queues, HTTP form buffers) reside in <strong>PSRAM</strong> to prevent Flash-cache contention and keep internal heap healthy.</li>
+<li><strong>Partitions</strong>: ESP32-S3 (16 MB) uses <code>part-s3.csv</code> (dual 5 MB OTA slots + LittleFS + <code>srmodels</code>); ESP32-S31 uses <code>part-s31.csv</code> (7 MB app slot).</li>
+</ul>
+<hr></section><section class="chapter" id="ch02"><h1>Chapter 2: Firmware Flashing, Web Flasher &amp; Cloud OTA</h1>
+<hr>
+<h2>1. Beginner Method: 1-Click Browser USB Flasher (Zero Software Install)</h2>
+<p>Supported on all 6 ESP32-S3 boards (<code>gezipai</code>, <code>gezipai_4g</code>, <code>bi4umd</code>, <code>bh4tdv</code>, <code>bh4tdv_2900w</code>, <code>bh4tdv_rf</code>):</p>
+<ol>
+<li>Connect the board to your PC using a <strong>data-capable</strong> USB-C cable.</li>
+<li>Open <strong>Chrome</strong> or <strong>Edge</strong> and navigate to <code>https://ota.nrlptt.com</code>.</li>
+<li>Select the <strong>exact board model</strong> matching your hardware (e.g., choose <code>gezipai_4g</code> for the 4G board, never <code>gezipai</code>).</li>
+<li>Click <strong>Flash</strong>, pick the newly enumerated COM port (native ESP32-S3 USB-Serial/JTAG requires no driver on Windows 10/11 / macOS / Linux).</li>
+<li>Wait ~30–60 seconds; the device reboots automatically into the new firmware.</li>
+</ol>
+<blockquote><strong>Tip</strong>: If no COM port appears, hold <strong><code>BOOT</code> (GPIO0)</strong> while plugging in USB (or pressing RST), then release <code>BOOT</code> to enter ROM bootloader mode.</blockquote>
+<hr>
+<h2>2. Everyday Updates: Cloud OTA &amp; Local <code>.bin</code> Upload</h2>
+<p>Once connected to Wi-Fi, open the device Web UI → <strong>Firmware Update (<code>/update</code>)</strong>:</p>
+<ul>
+<li><strong>Cloud OTA</strong>: Click <strong>Check Update</strong> → <strong>Install</strong>. The image is verified into the inactive OTA partition with automatic rollback on boot failure.</li>
+<li><strong>Local <code>.bin</code> Upload</strong>: Upload any compiled <code>nrl-esp32.bin</code> directly in the browser (~25 s).</li>
+</ul>
+<hr>
+<h2>3. Expert Reference: CLI Flashing, Native Builds &amp; Recovery</h2>
+<h3>3.1 <code>esptool</code> Flashing Commands</h3>
+<ul>
+<li><strong>App-only update (preserves Wi-Fi, callsigns, DMR passwords &amp; RadioID DB)</strong>:</li>
+</ul>
+<pre class="code-block"><code>  python -m esptool --chip esp32s3 -p COM14 -b 921600 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x20000 build\gezipai_4g\nrl-esp32.bin</code></pre>
+<ul>
+<li><strong>Full factory flash (bootloader + partition table + OTA data + app + <code>srmodels</code>)</strong>:</li>
+</ul>
+<pre class="code-block"><code>  python -m esptool --chip esp32s3 -p COM14 -b 460800 --before default-reset --after hard-reset write-flash &quot;@build/gezipai_4g/flash_args&quot;</code></pre>
+<h3>3.2 Native ESP-IDF 6.2/6.3 Build Workflow</h3>
+<pre class="code-block"><code>&amp; C:\esp\esp-idf\export.ps1
+python scripts/build.py gezipai_4g   # Single board
+python scripts/build.py all          # All 9 boards</code></pre>
+<h3>3.3 Reset &amp; Recovery Modes Comparison</h3>
+<div class="tbl-wrap"><table><thead><tr><th>Method</th><th>Trigger</th><th>What Gets Cleared</th><th>Best For</th></tr></thead><tbody><tr><td><strong>Wi-Fi Reset</strong></td><td>Hold <strong><code>BOOT</code> for 5 seconds</strong> after boot, or Web <code>reset_net</code></td><td>Saved Wi-Fi profiles only</td><td>Moving to a new router</td></tr><tr><td><strong>Factory Reset</strong></td><td>Web Overview <strong>Factory Reset</strong>, or local serial <code>AT+FACTORY_RESET=1</code></td><td>All NVS, audio, mode, DMR/FMO/4G settings</td><td>Starting completely fresh</td></tr><tr><td><strong>Full Erase</strong></td><td><code>esptool erase-flash</code> + full flash</td><td>Entire Flash including LittleFS</td><td>Partition table changes</td></tr></tbody></table></div>
+<blockquote><strong>Security Note</strong>: <code>AT+FACTORY_RESET=1</code> is deliberately blocked on remote NRL UDP AT packets and only accepted via physical serial or local Web UI.</blockquote>
+<hr></section><section class="chapter" id="ch03"><h1>Chapter 3: First-Time Setup, Multi-Wi-Fi &amp; 4G Cellular</h1>
+<hr>
+<h2>1. Beginner 3-Step Phone Setup (<code>/setup</code>)</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 310" width="880" height="310" font-family="'Segoe UI',system-ui,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#38bdf8"/></marker>
+    <marker id="arrG" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#22c55e"/></marker>
+  </defs>
+  <rect width="880" height="310" rx="16" fill="#0f172a"/>
+  <text x="440" y="36" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Beginner 5-Minute Quick Start: 3-Step Phone Setup (/setup)</text>
+
+  <rect x="28" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="62" cy="96" r="16" fill="#0284c7"/>
+  <text x="62" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">1</text>
+  <text x="86" y="101" fill="#7dd3fc" font-weight="700" font-size="13.5">Join Config AP</text>
+  <text x="42" y="134" fill="#e2e8f0" font-size="12">Connect phone to Wi-Fi:</text>
+  <rect x="42" y="144" width="162" height="28" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="123" y="162" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="12">NRL-xxxx</text>
+  <text x="42" y="194" fill="#cbd5e1" font-size="11">Setup wizard pops up, or</text>
+  <text x="42" y="212" fill="#cbd5e1" font-size="11">open in your browser:</text>
+  <text x="42" y="232" fill="#fcd34d" font-family="monospace" font-size="11">http://192.168.4.1/setup</text>
+  <text x="42" y="260" fill="#94a3b8" font-size="10">4G board works via SIM directly</text>
+
+  <path d="M222 170 L246 170" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <rect x="250" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#a855f7" stroke-width="2"/>
+  <circle cx="284" cy="96" r="16" fill="#9333ea"/>
+  <text x="284" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">2</text>
+  <text x="308" y="101" fill="#d8b4fe" font-weight="700" font-size="13.5">Server &amp; Callsign</text>
+  <text x="264" y="132" fill="#94a3b8" font-size="11">1. NRL Server &amp; Port</text>
+  <rect x="264" y="140" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="272" y="157" fill="#e2e8f0" font-family="monospace" font-size="11">m.nrlptt.com : 60050</text>
+  <text x="264" y="186" fill="#94a3b8" font-size="11">2. Callsign &amp; SSID</text>
+  <rect x="264" y="194" width="106" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="272" y="211" fill="#86efac" font-family="monospace" font-size="12">BG4XYZ</text>
+  <rect x="376" y="194" width="50" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="401" y="211" text-anchor="middle" fill="#86efac" font-family="monospace" font-size="12">1</text>
+  <text x="264" y="242" fill="#cbd5e1" font-size="10.5">Click box to browse all servers,</text>
+  <text x="264" y="258" fill="#cbd5e1" font-size="10.5">or type to filter instantly</text>
+
+  <path d="M444 170 L468 170" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <rect x="472" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+  <circle cx="506" cy="96" r="16" fill="#d97706"/>
+  <text x="506" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">3</text>
+  <text x="530" y="101" fill="#fcd34d" font-weight="700" font-size="13.5">Pick Wi-Fi</text>
+  <text x="486" y="132" fill="#94a3b8" font-size="11">3. Choose 2.4 GHz Wi-Fi</text>
+  <rect x="486" y="140" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="494" y="157" fill="#e2e8f0" font-size="11">HomeWiFi (-52 dBm) ▾</text>
+  <rect x="486" y="174" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="494" y="191" fill="#94a3b8" font-size="11">•••••••• (Password)</text>
+  <rect x="486" y="212" width="162" height="30" rx="8" fill="#0284c7"/>
+  <text x="567" y="231" text-anchor="middle" fill="#fff" font-weight="700" font-size="12">Save &amp; Connect</text>
+  <text x="486" y="262" fill="#cbd5e1" font-size="10">Saves up to 5 priority networks</text>
+
+  <path d="M666 170 L690 170" stroke="#22c55e" stroke-width="2.5" marker-end="url(#arrG)"/>
+
+  <rect x="694" y="64" width="158" height="214" rx="14" fill="#14532d" stroke="#22c55e" stroke-width="2"/>
+  <text x="773" y="106" text-anchor="middle" fill="#86efac" font-weight="800" font-size="15">✓ On the Air</text>
+  <text x="773" y="138" text-anchor="middle" fill="#f0fdf4" font-size="11.5">Blue LED solid / IP shown</text>
+  <text x="773" y="164" text-anchor="middle" fill="#bbf7d0" font-size="11.5">Hold PTT to talk!</text>
+  <rect x="706" y="186" width="134" height="72" rx="8" fill="#052e16" stroke="#22c55e"/>
+  <text x="773" y="206" text-anchor="middle" fill="#86efac" font-size="11" font-weight="700">Full Web Console</text>
+  <text x="773" y="224" text-anchor="middle" fill="#dcfce7" font-family="monospace" font-size="10.5">http://&lt;device-ip&gt;</text>
+  <text x="773" y="244" text-anchor="middle" fill="#bbf7d0" font-size="10.5">DMR / FMO / APRS / OTA</text>
+</svg>
+<figcaption>3-Step Phone Setup</figcaption></figure></p>
+<ol>
+<li>Power on the device. If no saved Wi-Fi is reachable, it creates an open hotspot named <strong><code>NRL-xxxx</code></strong>.</li>
+<li>Connect your phone to <code>NRL-xxxx</code>. A mobile-optimized setup page pops up automatically (otherwise open <code>http://192.168.4.1/setup</code> in your browser using <code>http://</code>, not <code>https://</code>).</li>
+<li>Complete the 3 steps in order:</li>
+</ol>
+<ul>
+<li><strong>Step 1</strong>: Choose an NRL server (default <code>m.nrlptt.com</code>, port <code>60050</code>). Click the box to browse all servers; type to filter.</li>
+<li><strong>Step 2</strong>: Enter your <strong>Callsign</strong> and <strong>SSID</strong> (e.g., <code>BG4XYZ</code> / <code>1</code>).</li>
+<li><strong>Step 3</strong>: Pick a <strong>2.4 GHz Wi-Fi</strong> network from the dropdown, enter its password, and tap <strong>Save &amp; Connect</strong>.</li>
+</ul>
+<ol>
+<li>Once connected, the page displays the LAN IP (e.g., <code>192.168.31.210</code>), the SoftAP turns off after 5 seconds, and you are ready to talk!</li>
+</ol>
+<hr>
+<h2>2. Multi-Wi-Fi Profiles (Up to 5 Saved Networks)</h2>
+<p>Open <strong>Wi-Fi Config (<code>/wifi</code>)</strong>:</p>
+<ul>
+<li>Store up to <strong>5 Wi-Fi networks</strong> (home, office, mobile hotspot) in priority order;</li>
+<li>Reorder with <strong>Up / Down</strong> or <strong>Delete</strong> any entry;</li>
+<li>On boot or roaming, the device automatically joins the highest-priority reachable network.</li>
+</ul>
+<hr>
+<h2>3. 4G LTE Cellular (<code>gezipai_4g</code>)</h2>
+<p><code>gezipai_4g</code> includes an onboard OneMO <strong>ML307R-DL</strong> 4G LTE Cat.1 modem:</p>
+<ol>
+<li><strong>Plug-and-Play SIM</strong>: Power off, insert an active Nano-SIM, power on. Within <strong>7–8 seconds</strong>, the top bar displays green <strong><code>4G -71dB</code></strong> and the system clock syncs automatically from the LTE network (<code>+CCLK</code>).</li>
+<li><strong>Dual-Link Controls (Web <code>/wifi</code> → 4G Card)</strong>:</li>
+</ol>
+<ul>
+<li><strong>Enable 4G Modem</strong>: Disabling puts ML307R into <code>AT+CFUN=0</code> low-power mode to extend battery life.</li>
+<li><strong>Prefer Wi-Fi when both online</strong> (default ON): Uses Wi-Fi at home and seamlessly fails over to 4G outdoors, switching back automatically when Wi-Fi returns. Uncheck to force 4G priority while still accessing the Web UI over LAN Wi-Fi.</li>
+<li><strong>Keep Config AP active on 4G-only</strong> (default ON): Outdoors without a router, your phone can still connect to <code>NRL-xxxx</code> (<code>http://192.168.4.1</code>) to change servers, DMR TGs, or audio settings while voice flows over 4G.</li>
+<li><strong>Custom APN</strong>: Leave blank for automatic carrier provisioning, or set an IoT SIM APN (e.g., <code>cmiot</code>, <code>ctnet</code>).</li>
+</ul>
+<hr>
+<h2>4. Expert Deep-Dive: Routing State Machine &amp; ML307R AT-Socket Engine</h2>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid Architecture / Flow Diagram</div><pre class="mermaid-src">stateDiagram-v2
+    [*] --&gt; Boot
+    Boot --&gt; DualCheck: Start Wi-Fi STA + ML307R 4G
+    DualCheck --&gt; WifiPrimary: Wi-Fi OK &amp; prefer_wifi=1
+    DualCheck --&gt; CellPrimary: No Wi-Fi or prefer_wifi=0 (4G ONLINE)
+    DualCheck --&gt; ApSetup: Both offline (SoftAP + Captive DNS)
+    WifiPrimary --&gt; CellPrimary: Wi-Fi lost / switch to 4G priority
+    CellPrimary --&gt; WifiPrimary: Wi-Fi restored &amp; prefer_wifi=1
+    CellPrimary --&gt; CellWithAp: 4G-only &amp; keep_ap_on_4g=1 (192.168.4.1 stays up)</pre></div>
+<h3>Why Native AT-Socket Instead of PPPoS on ML307R-DL?</h3>
+<p>Hardware verification on factory <code>ML307R-DL-MBRH0S01</code> confirmed that serial PPPoS (<code>ATD*99#</code>) is disabled in modem firmware. Instead, <code>cellular_ml307_service</code> drives the modem&#x27;s native <strong>6-socket TCP/UDP stack</strong> (<code>AT+MIPCALL</code>, <code>AT+MIPOPEN</code>, <code>AT+MIPSEND</code>, <code>+MIPURC</code>) at <strong>921600 bps in HEX framing mode</strong>:</p>
+<ul>
+<li>100% immune to <code>\r\n</code> / <code>0x00</code> framing corruption, delivering ~45 KB/s (NRL voice needs ~10 KB/s, DMR ~1 KB/s);</li>
+<li>Full-duplex URC dispatcher captures incoming <code>+MIPURC: &quot;rudp&quot;</code> voice packets even mid-<code>AT+MIPSEND</code>;</li>
+<li>Saves ~34 KB Flash &amp; RAM compared to lwIP PPPoS;</li>
+<li>Local serial diagnostics: <code>AT+4G=?</code>, <code>AT+4G=RECONNECT</code>, <code>AT+4G_AT=AT+CSQ</code>.</li>
+</ul>
+<hr></section><section class="chapter" id="ch04"><h1>Chapter 4: NRL / DMR / FMO Voice Modes &amp; Live Caller Display</h1>
+<hr>
+<h2>1. Mutually Exclusive 3-Mode Switcher &amp; Live Caller Panel</h2>
+<p>At the top of the Web Overview (<code>/</code>):</p>
+<ul>
+<li><strong>Primary Voice Mode Bar</strong>: Pick <strong>NRL</strong>, <strong>DMR</strong>, or <strong>FMO</strong> (mutually exclusive). Switching automatically reveals only the active mode&#x27;s navigation menu and frees RAM/CPU from inactive stacks.</li>
+<li><strong>Independent Callsigns</strong>: NRL, DMR, FMO, and APRS each maintain their own callsign settings.</li>
+<li><strong>Live Caller Card &amp; Header Pill</strong>: Displays the active incoming caller across <strong>NRL / DMR / FMO / ESP-NOW</strong> (callsign, DMR ID, TG/Slot, codec), highlights green while receiving, keeps the <strong>last 5 heard stations</strong>, and pops a global <code>#pill-rx</code> badge in the top bar on every sub-page.</li>
+</ul>
+<div class="tbl-wrap"><table><thead><tr><th>Feature</th><th><strong>NRL Mode</strong> (Default)</th><th><strong>DMR Mode</strong></th><th><strong>FMO-V4 Mode</strong></th></tr></thead><tbody><tr><td><strong>Protocol</strong></td><td>NRL UDP (default <code>60050</code>)</td><td>Homebrew MMDVM UDP (<code>62031</code>)</td><td>FMO-V4 MQTT over TLS</td></tr><tr><td><strong>Voice Codec</strong></td><td>G.711 A-law (8 kHz) / Opus (16 kHz)</td><td>Open-source <code>xombe</code> AMBE+2</td><td>Opus</td></tr><tr><td><strong>Identity</strong></td><td>Callsign + SSID (<code>BG4XYZ-1</code>)</td><td>Independent Callsign + 7-digit DMR ID + ESSID</td><td>Device X.509 Certificate</td></tr><tr><td><strong>4G Support</strong></td><td>✅ Native AT-Socket UDP</td><td>✅ Native AT-Socket UDP</td><td>Wi-Fi / Ethernet</td></tr></tbody></table></div>
+<hr>
+<h2>2. NRL Mode (<code>/nrl</code>)</h2>
+<ol>
+<li><strong>Server Picker</strong>: Click the server input to see the full server list (built-in + cloud synced); start typing to filter, or enter any custom host/IP and port.</li>
+<li><strong>Callsign &amp; SSID</strong>: Valid amateur callsign (4–6 alphanumeric chars containing at least one digit, auto-uppercased) + SSID <code>0..255</code>.</li>
+<li><strong>Codec &amp; Tail Suppression</strong>: Use G.711 for universal compatibility or Opus for cleaner audio; set <code>tail_suppress_ms</code> (<code>150–300 ms</code>) when bridged to an external radio with squelch tail (<code>0</code> for standalone handhelds).</li>
+</ol>
+<hr>
+<h2>3. DMR Mode (<code>/dmr</code> — <code>xombe</code> + RadioID Directory)</h2>
+<ol>
+<li><strong>DMR Identity</strong>: Configure your independent DMR callsign, 7-digit DMR ID, and 2-digit ESSID (<code>00–99</code>).</li>
+<li><strong>Per-Server Passwords</strong>: Built-in <code>4602.master.brandmeister.network</code> and <code>dmr.nrlptt.com</code>, plus unlimited custom entries. Each preset stores <strong>Name, Host, Port, and Password</strong> together so switching masters never requires re-entering passwords.</li>
+</ol>
+<blockquote><strong>BrandMeister Note</strong>: Enable <strong>Hotspot Security</strong> in BrandMeister SelfCare and save that personal password here.</blockquote>
+<ol>
+<li><strong>Talkgroup Presets &amp; TG4000</strong>: Built-in <code>TG91</code>, <code>46001</code>, <code>46025</code>, <code>4601</code>, plus custom group/private entries. On screened boards, switch TGs directly from the hardware button menu; click <strong>TG4000</strong> in Web UI to unlink dynamic groups.</li>
+<li><strong>Offline RadioID Directory</strong>: Download <strong>China (<code>460xxxx</code>)</strong> or <strong>Asia</strong> user database to Flash for instant ID → Callsign resolution on both LCD and Web UI.</li>
+<li><strong><code>xombe</code> Codec Options</strong>: Toggle built-in <strong>NS (Noise Suppression)</strong> and <strong>Open-Loop Quantization</strong> (closed-loop = best audio quality; open-loop = lower CPU).</li>
+</ol>
+<hr>
+<h2>4. FMO-V4 Mode (<code>/fmo</code>)</h2>
+<ul>
+<li>Supports online device certificate activation (<code>/fmo/activate</code>) or manual PEM upload;</li>
+<li>Lists discovered FMO servers with one-click favorites and P2P QSO control;</li>
+<li><strong>Own-Server Direct Connect &amp; Broadcast (Expert)</strong>: Connect directly to your own same-callsign FMO server as <code>super</code> role and broadcast periodic APRS-IS STATION beacons once MQTT, APRS-IS verified, and SNTP gates pass.</li>
+</ul>
+<hr></section><section class="chapter" id="ch05"><h1>Chapter 5: Audio Tuning, VOX / AEC &amp; External Radio Wiring</h1>
+<hr>
+<h2>1. Beginner Audio Setup (3-Minute Sound Check)</h2>
+<p>Open <strong>Audio Settings (<code>/audio</code>)</strong> and watch the <strong>10 Hz real-time mic VU meter</strong>:</p>
+<ol>
+<li>Speak normally and adjust <strong>Mic Volume</strong> / <strong>Mic PCM Gain</strong> so speech peaks land in the <strong><code>-12 dB to -6 dB</code></strong> green zone (clear, punchy, no red clipping).</li>
+<li>Enable <strong>200 Hz High-Pass Filter (HPF)</strong> to remove wind rumble, fan noise, and AC hum.</li>
+<li>For handheld speakerphone use, enable <strong>AEC (Echo Cancellation)</strong> (reference: <em>Network playback</em>) and <strong>AI Noise Reduction (NSNET2)</strong>.</li>
+<li>Click <strong>Restore Defaults</strong> anytime if settings get out of hand.</li>
+<li><strong>Offline Loopback Test (<code>bh4tdv_2900w</code>)</strong>: Hold the onboard <strong><code>LOOP</code> button (<code>GPIO1</code>)</strong> even with <strong>no Wi-Fi / no network</strong> — mic audio routes straight from ES8311 ADC to DAC for instant hardware verification!</li>
+</ol>
+<hr>
+<h2>2. Expert Deep-Dive: DSP Gain Staging &amp; VOX Tuning</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 380" width="920" height="380" font-family="'Segoe UI',system-ui,sans-serif">
+  <defs>
+    <marker id="a1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#38bdf8"/></marker>
+    <marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#22c55e"/></marker>
+    <marker id="a3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#f59e0b"/></marker>
+  </defs>
+  <rect width="920" height="380" rx="16" fill="#0f172a"/>
+  <text x="460" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Audio DSP Gain-Staging, AEC &amp; VOX Architecture (Expert Reference)</text>
+
+  <text x="30" y="68" fill="#38bdf8" font-size="13" font-weight="700">▲ Uplink TX Chain (Mic / Radio RX Audio → Network)</text>
+
+  <rect x="28" y="82" width="124" height="72" rx="10" fill="#1e293b" stroke="#38bdf8"/>
+  <text x="90" y="106" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">1. Analog PGA</text>
+  <text x="90" y="124" text-anchor="middle" fill="#94a3b8" font-size="10.5">ES8311 REG14</text>
+  <text x="90" y="140" text-anchor="middle" fill="#94a3b8" font-size="10.5">or ES7210 Gain</text>
+  <line x1="152" y1="118" x2="176" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="180" y="82" width="124" height="72" rx="10" fill="#1e293b" stroke="#38bdf8"/>
+  <text x="242" y="106" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">2. ADC Volume</text>
+  <text x="242" y="124" text-anchor="middle" fill="#94a3b8" font-size="10.5">mic_volume 0..255</text>
+  <text x="242" y="140" text-anchor="middle" fill="#7dd3fc" font-size="10.5">ES8311: 191 = 0dB</text>
+  <line x1="304" y1="118" x2="328" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="332" y="82" width="136" height="72" rx="10" fill="#1e293b" stroke="#a855f7"/>
+  <text x="400" y="104" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">3. 200Hz HPF + PCM</text>
+  <text x="400" y="122" text-anchor="middle" fill="#d8b4fe" font-size="10.5">mic_pcm_gain 0.1-5x</text>
+  <text x="400" y="138" text-anchor="middle" fill="#94a3b8" font-size="10.5">Cuts hum &amp; wind</text>
+  <line x1="468" y1="118" x2="492" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="496" y="82" width="146" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="569" y="104" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">4. esp-sr AEC / AI</text>
+  <text x="569" y="122" text-anchor="middle" fill="#86efac" font-size="10.5">Echo Cancel + NSNET2</text>
+  <text x="569" y="138" text-anchor="middle" fill="#94a3b8" font-size="10.5">16kHz AFE pipeline</text>
+  <line x1="642" y1="118" x2="666" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="670" y="82" width="222" height="72" rx="10" fill="#1e293b" stroke="#f59e0b"/>
+  <text x="781" y="103" text-anchor="middle" fill="#fcd34d" font-size="12" font-weight="700">5. Gating &amp; Encoders</text>
+  <text x="781" y="121" text-anchor="middle" fill="#e2e8f0" font-size="10.5">PTT / SQL / VOX Hysteresis / Tail Cut</text>
+  <text x="781" y="139" text-anchor="middle" fill="#cbd5e1" font-size="10.5">NRL(G.711/Opus) · DMR(xombe) · FMO</text>
+
+  <rect x="28" y="172" width="864" height="38" rx="8" fill="#172554" stroke="#3b82f6"/>
+  <text x="42" y="195" fill="#93c5fd" font-size="12" font-weight="700">Web Live VU Sweet Spot:</text>
+  <rect x="200" y="183" width="280" height="16" rx="4" fill="#1e293b"/>
+  <rect x="200" y="183" width="130" height="16" rx="4" fill="#475569"/>
+  <rect x="330" y="183" width="98" height="16" fill="#22c55e"/>
+  <rect x="428" y="183" width="52" height="16" rx="2" fill="#ef4444"/>
+  <text x="265" y="195" text-anchor="middle" fill="#cbd5e1" font-size="10">Noise &lt;-45dB</text>
+  <text x="379" y="195" text-anchor="middle" fill="#052e16" font-size="10" font-weight="700">-12 to -6dB</text>
+  <text x="454" y="195" text-anchor="middle" fill="#fff" font-size="10">Clip!</text>
+  <text x="494" y="195" fill="#e2e8f0" font-size="11">VOX Rule: Open=-32dB / Close=-40dB / Hang=600ms</text>
+
+  <text x="30" y="238" fill="#22c55e" font-size="13" font-weight="700">▼ Downlink RX Chain (Network Decode → Speaker / Headphones / Radio TX)</text>
+
+  <rect x="28" y="252" width="180" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="118" y="276" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">Decoders &amp; Jitter Buf</text>
+  <text x="118" y="294" text-anchor="middle" fill="#86efac" font-size="10.5">G.711 / Opus / xombe AMBE</text>
+  <text x="118" y="310" text-anchor="middle" fill="#94a3b8" font-size="10.5">8kHz ↔ 16kHz resampler</text>
+  <line x1="208" y1="288" x2="240" y2="288" stroke="#22c55e" stroke-width="2" marker-end="url(#a2)"/>
+
+  <rect x="244" y="252" width="190" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="339" y="276" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">AudioRouter Mixer</text>
+  <text x="339" y="294" text-anchor="middle" fill="#cbd5e1" font-size="10.5">Voice preempts music/beacon</text>
+  <text x="339" y="310" text-anchor="middle" fill="#fcd34d" font-size="10.5">Feeds AEC far-end reference</text>
+
+  <path d="M339 252 L339 224 L569 224 L569 158" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#a3)"/>
+  <text x="454" y="220" text-anchor="middle" fill="#fcd34d" font-size="10.5">AEC Reference Signal (Cancels Speaker Echo)</text>
+  <line x1="434" y1="288" x2="466" y2="288" stroke="#22c55e" stroke-width="2" marker-end="url(#a2)"/>
+
+  <rect x="470" y="252" width="180" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="560" y="276" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">ES8311 DAC + DRC/EQ</text>
+  <text x="560" y="294" text-anchor="middle" fill="#cbd5e1" font-size="10.5">line_out_volume 0..255</text>
+  <text x="560" y="310" text-anchor="middle" fill="#94a3b8" font-size="10.5">Dynamic range comp (REG34)</text>
+  <line x1="650" y1="288" x2="682" y2="288" stroke="#22c55e" stroke-width="2" marker-end="url(#a2)"/>
+
+  <rect x="686" y="252" width="206" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="789" y="274" text-anchor="middle" fill="#86efac" font-size="12" font-weight="700">Output &amp; Radio Keying</text>
+  <text x="789" y="292" text-anchor="middle" fill="#e2e8f0" font-size="10.5">Speaker PA(IO46) / Headphone</text>
+  <text x="789" y="310" text-anchor="middle" fill="#cbd5e1" font-size="10.5">or Radio Mic + Assert PTT_OUT</text>
+
+  <text x="460" y="360" text-anchor="middle" fill="#94a3b8" font-size="11">Tip: bh4tdv_2900w supports offline LOOP self-test (hold IO1) for instant ADC→DAC check without Wi-Fi</text>
+</svg>
+<figcaption>Audio DSP Gain-Staging Diagram</figcaption></figure></p>
+<h3>2.1 Proper Gain-Staging Order</h3>
+<ol>
+<li><strong>Stage 1 — Analog PGA</strong>: ES8311 <code>REG14</code> (<code>0..10</code>, <code>0..+30 dB</code>) or ES7210 mic gain. When feeding line-level audio from a mobile radio, <strong>reduce PGA first</strong> to prevent ADC front-end clipping.</li>
+<li><strong>Stage 2 — ADC Digital Volume</strong>: <code>mic_volume</code> (<code>0..255</code>, where <code>191 = 0 dB</code> on ES8311).</li>
+<li><strong>Stage 3 — Software PCM Gain</strong>: <code>mic_pcm_gain</code> (<code>0.1x–5.0x</code>) to fine-tune speech peaks into <code>-12 to -6 dB</code>.</li>
+<li><strong>Stage 4 — Output DRC</strong>: Enable ES8311 <code>DAC DRC</code> (<code>REG34/REG35</code> in Expert Mode) to boost quiet voices without distorting loud peaks.</li>
+</ol>
+<h3>2.2 Hysteresis VOX Best Practices</h3>
+<ul>
+<li><strong><code>vox_open_db</code></strong>: Set <strong>8–12 dB above room/squelch noise floor</strong> (e.g., <code>-48 dB</code> floor → <code>-34 dB</code> open).</li>
+<li><strong><code>vox_close_db</code></strong>: Set <strong>6–8 dB below open threshold</strong> (e.g., <code>-42 dB</code>) for clean hysteresis.</li>
+<li><strong><code>vox_attack_ms</code></strong>: <code>40–80 ms</code> rejects short clicks; <strong><code>vox_hang_ms</code></strong>: <code>500–800 ms</code> prevents choppy gaps between words.</li>
+</ul>
+<hr>
+<h2>3. External Radio Gateway Wiring &amp; Polarity Reference</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" font-family="'Segoe UI',system-ui,sans-serif">
+  <rect width="880" height="340" rx="16" fill="#0f172a"/>
+  <text x="440" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">External Radio Gateway Wiring &amp; PTT / SQL Polarity (3188 vs 2900W)</text>
+
+  <rect x="34" y="64" width="286" height="240" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <text x="177" y="92" text-anchor="middle" fill="#7dd3fc" font-size="14" font-weight="700">NRL-ESP32 Gateway Board</text>
+  <text x="177" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">bh4tdv (3188) / bh4tdv_2900w (Dual Radio)</text>
+
+  <g font-family="monospace" font-size="11.5">
+    <rect x="48" y="124" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="142" fill="#fca5a5">PTT1_OUT : 3188=IO8  | 2900W=IO39</text>
+    <rect x="48" y="158" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="176" fill="#fdba74">PTT2_OUT : 2900W=IO38 (Invertible)</text>
+    <rect x="48" y="192" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="210" fill="#86efac">SQL1_IN  : 3188=IO17 | 2900W=IO41</text>
+    <rect x="48" y="226" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="244" fill="#86efac">SQL2_IN  : 3188=IO18 | 2900W=IO40</text>
+    <rect x="48" y="260" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="278" fill="#7dd3fc">AUDIO    : ES8311 LINE_OUT ↔ MIC_IN</text>
+  </g>
+
+  <g stroke-width="2.2" fill="none">
+    <path d="M320 138 L556 116" stroke="#ef4444"/>
+    <path d="M320 172 L556 154" stroke="#f97316" stroke-dasharray="6,4"/>
+    <path d="M320 206 L556 196" stroke="#22c55e"/>
+    <path d="M320 240 L556 232" stroke="#22c55e" stroke-dasharray="6,4"/>
+    <path d="M320 274 L556 274" stroke="#38bdf8"/>
+  </g>
+
+  <rect x="364" y="104" width="148" height="22" rx="11" fill="#450a0a" stroke="#ef4444"/>
+  <text x="438" y="119" text-anchor="middle" fill="#fecaca" font-size="10.5">Key Radio TX (Opto/FET)</text>
+  <rect x="364" y="184" width="148" height="22" rx="11" fill="#052e16" stroke="#22c55e"/>
+  <text x="438" y="199" text-anchor="middle" fill="#bbf7d0" font-size="10.5">COS / SQL Triggers Uplink</text>
+  <rect x="364" y="262" width="148" height="22" rx="11" fill="#172554" stroke="#38bdf8"/>
+  <text x="438" y="277" text-anchor="middle" fill="#bae6fd" font-size="10.5">Isolated Audio + Ground</text>
+
+  <rect x="560" y="64" width="286" height="240" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/>
+  <text x="703" y="92" text-anchor="middle" fill="#86efac" font-size="14" font-weight="700">External Mobile / HT / Repeater</text>
+  <text x="703" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">Moto 3188 · 2900W · Yaesu · K-Plug HT</text>
+
+  <g font-size="11.5" fill="#e2e8f0">
+    <text x="574" y="138">• <tspan fill="#fca5a5" font-weight="700">PTT Input</tspan>: Most radios pull-to-GND TX</text>
+    <text x="574" y="158">• <tspan fill="#fdba74" font-weight="700">Dual Radio</tspan>: Select PTT1 / PTT2 / Both</text>
+    <text x="574" y="186">• <tspan fill="#86efac" font-weight="700">SQL Polarity (Common Gotcha!)</tspan>:</text>
+    <text x="586" y="206" fill="#cbd5e1">3188 SQL1 default <tspan fill="#fcd34d">Active-High</tspan>, SQL2 Low</text>
+    <text x="586" y="226" fill="#cbd5e1">2900W SQL1 &amp; SQL2 default <tspan fill="#fcd34d">Active-Low</tspan></text>
+    <text x="586" y="246" fill="#94a3b8">Invert live in Web /audio settings</text>
+    <text x="574" y="278">• <tspan fill="#7dd3fc" font-weight="700">RF Immunity</tspan>: 600Ω xfmr + ferrite beads</text>
+  </g>
+</svg>
+<figcaption>External Radio Gateway Wiring</figcaption></figure></p>
+<div class="tbl-wrap"><table><thead><tr><th>Board</th><th><code>SQL1</code> Default Polarity</th><th><code>SQL2</code> Default Polarity</th><th><code>PTT_OUT</code> / <code>PTT2_OUT</code></th><th>Live Override</th></tr></thead><tbody><tr><td><strong><code>bh4tdv</code> (3188)</strong></td><td>Active-High (<code>1</code>)</td><td>Active-Low (<code>0</code>, pull-up)</td><td><code>IO8</code> drives opto/FET</td><td>Web <code>/audio</code></td></tr><tr><td><strong><code>bh4tdv_2900w</code></strong></td><td><strong>Active-Low (<code>0</code>)</strong></td><td><strong>Active-Low (<code>0</code>)</strong></td><td><code>PTT1=IO39</code>, <code>PTT2=IO38</code> (independent polarity &amp; output select)</td><td>Web <code>/audio</code></td></tr><tr><td><strong><code>gezipai</code></strong></td><td>Handheld PTT (<code>IO18</code>)</td><td>—</td><td><code>IO14</code> asserts during inbound voice</td><td>Automatic</td></tr><tr><td><strong><code>gezipai_4g</code></strong></td><td>Handheld PTT (<code>IO2</code>)</td><td>—</td><td>3.5 mm headphone detect (<code>IO16</code>) auto-mutes speaker PA (<code>IO46</code>)</td><td>Automatic</td></tr></tbody></table></div>
+<h3>RF Immunity Tips</h3>
+<ul>
+<li>Use <strong>600Ω:600Ω audio isolation transformers</strong> + 0.1 µF DC-blocking capacitors to eliminate ground-loop hum;</li>
+<li>Add <strong>Type-43 ferrite chokes</strong> on audio/USB leads when keying high-power VHF/UHF transmitters nearby;</li>
+<li>For <code>bh4tdv_rf</code> with the built-in SR-110U transceiver, configure frequencies/tones directly in <code>/radio</code> (see <a href="../../bh4tdv-rf.md">bh4tdv-rf.md</a>).</li>
+</ul>
+<hr></section><section class="chapter" id="ch06"><h1>Chapter 6: APRS iGate, Signaling, Media/Nanny &amp; ESP-NOW</h1>
+<hr>
+<h2>1. On-Demand Extension Modules</h2>
+<p>To conserve internal DRAM and CPU, <strong>APRS</strong>, <strong>Signaling (CW/MDC1200/DTMF/CTCSS)</strong>, <strong>Media/Nanny</strong>, and <strong>Serial/GPS</strong> default to OFF. Enable only what you need under <strong>Feature Modules</strong> on the Overview (<code>/</code>) page.</p>
+<hr>
+<h2>2. APRS Beacons, RF AFSK &amp; 6-Way iGate (<code>/aprs</code>)</h2>
+<blockquote><strong>Independent Callsign</strong>: APRS maintains its own callsign setting separate from NRL/DMR/FMO.</blockquote>
+<h3>Quick Start</h3>
+<ol>
+<li>Enable <strong>APRS</strong> and <strong>APRS-IS Network</strong>;</li>
+<li>Set your APRS callsign (passcode is computed automatically);</li>
+<li>Without a GPS module, enter default coordinates and check <strong>Fixed beacon without GPS</strong>;</li>
+<li>Save and click <strong>Send Beacon</strong> — your station appears on <code>aprs.fi</code> within seconds!</li>
+</ol>
+<h3>Expert 6-Way Forwarding Matrix &amp; VOX/RF Transmit</h3>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid Architecture / Flow Diagram</div><pre class="mermaid-src">flowchart LR
+    RF[&quot;Radio RF AFSK&lt;br/&gt;(Mic RX / Speaker TX)&quot;]
+    IS[&quot;APRS-IS Internet&lt;br/&gt;(TCP:14580 / 4G Supported)&quot;]
+    NRL[&quot;NRL Audio Network&lt;br/&gt;(AFSK over Voice Uplink)&quot;]
+
+    RF &lt;--&gt;|&quot;RF↔IS (iGate)&quot;| IS
+    NRL &lt;--&gt;|&quot;NRL↔IS&quot;| IS
+    RF &lt;--&gt;|&quot;RF↔NRL&quot;| NRL</pre></div>
+<ul>
+<li><strong>Per-Target Manual TX</strong>: Independently trigger AFSK transmit to <strong>Speaker/RF</strong> or <strong>NRL Network</strong> (or APRS-IS) for clean link verification.</li>
+<li><strong>Reliable VOX + RF AFSK</strong>: RF transmission automatically asserts PTT and prepends clean AFSK lead-in flags so VOX-keyed radios open cleanly without truncating packet headers.</li>
+<li><strong>4G Support</strong>: APRS-IS TCP works over both Wi-Fi and <code>gezipai_4g</code> ML307R 4G sockets!</li>
+</ul>
+<hr>
+<h2>3. Signaling &amp; Morse Code (<code>/signaling</code>)</h2>
+<ul>
+<li>Independent <strong>Mic/Radio</strong> vs <strong>NRL Downlink</strong> decode switches for <strong>CW (Morse)</strong>, <strong>MDC1200</strong>, <strong>DTMF</strong>, and <strong>CTCSS</strong>;</li>
+<li>Optional MDC1200 / DTMF tail-tone encoding on local PTT release (to NRL) or after NRL downlink ends (to speaker/radio);</li>
+<li>See <a href="../../cw_guide.md">cw_guide.md</a> for Morse tips.</li>
+</ul>
+<hr>
+<h2>4. ESP-NOW Off-Grid Intercom &amp; Media/Nanny (<code>/media</code>)</h2>
+<ul>
+<li><strong>ESP-NOW</strong>: Zero-infrastructure peer-to-peer voice over raw Wi-Fi frames (selectable G.711 8 kHz or Opus 16 kHz, auto-detected on RX). Peers must share the same Wi-Fi channel (shown next to Wi-Fi RSSI on screened boards).</li>
+<li><strong>Media / Nanny (<code>AT+TARGET=LOCAL|NET|BOTH</code>)</strong>: Play SD/USB/SMB music, web radio favorites, or scheduled voice beacons locally, into NRL, or both — <strong>AudioFocus</strong> automatically pauses media whenever live radio/network voice arrives.</li>
+</ul>
+<hr></section><section class="chapter" id="ch07"><h1>Chapter 7: Screen Controls &amp; Serial / Remote AT Console</h1>
+<hr>
+<h2>1. Screened Board UI &amp; 4-Key Navigation (<code>gezipai</code> / <code>gezipai_4g</code>)</h2>
+<h3>Screen Zones</h3>
+<ul>
+<li><strong>Top Status Bar</strong>: Left = Wi-Fi RSSI &amp; channel (<code>-55dB 9</code> or <code>AP 9</code>) | Center-Left (<code>gezipai_4g</code>) = <strong>Always-visible 4G Status &amp; RSSI</strong> (<code>4G -71dB</code>, <code>4G REG</code>, <code>4G DIAL</code>, <code>4G SIM?</code>, <code>4G ERR</code>, <code>4G OFF</code>) | Right = Volume <code>%</code> &amp; Battery <code>%</code>.</li>
+<li><strong>Center Area</strong>: Active mode &amp; state (<code>NRL</code> / <code>DMR</code> / <code>FMO</code> / <code>TX</code> / <code>RX</code>), large callsign (switches to incoming caller + DMR ID / TG on RX), and synced wall clock (SNTP or 4G LTE <code>+CCLK</code>).</li>
+<li><strong>Bottom Bar</strong>: Active IP (<code>4G 10.x.x.x</code> when routing over 4G), GPS icon, and dual-core CPU load (<code>core0/core1</code>).</li>
+</ul>
+<h3>Hardware Keys</h3>
+<div class="tbl-wrap"><table><thead><tr><th>Key</th><th>Home Screen</th><th>Inside Menu</th></tr></thead><tbody><tr><td><strong><code>BOOT</code> (<code>IO0</code>)</strong></td><td>Short press opens menu · Hold 5s after boot resets Wi-Fi</td><td>Back / Exit menu</td></tr><tr><td><strong><code>VOL+</code> (<code>4G: IO18</code> / <code>Wi-Fi: IO1</code>)</strong></td><td>Volume up</td><td>Move selection up</td></tr><tr><td><strong><code>VOL-</code> (<code>4G: IO8</code> / <code>Wi-Fi: IO2</code>)</strong></td><td>Volume down</td><td>Move selection down</td></tr><tr><td><strong><code>PTT</code> (<code>4G: IO2</code> / <code>Wi-Fi: IO18</code>)</strong></td><td>Hold to transmit (follows active mode)</td><td>Confirm / Select DMR TG</td></tr></tbody></table></div>
+<hr>
+<h2>2. Expert Console: AT Command Cheatsheet (<code>115200 8N1, CR+LF</code>)</h2>
+<p>Query any parameter with <code>=?</code> (e.g., <code>AT+4G=?</code>). Commands also work via Web <code>POST /api/at</code>.</p>
+<div class="tbl-wrap"><table><thead><tr><th>Category</th><th>Command</th><th>Example / Purpose</th><th>Remote NRL AT?</th></tr></thead><tbody><tr><td><strong>System</strong></td><td><code>AT</code> / <code>AT+READ=123</code></td><td>List commands / dump full config summary</td><td>✅</td></tr><tr><td><strong>System</strong></td><td><code>AT+REBOOT=1</code></td><td>Soft reboot</td><td>✅</td></tr><tr><td><strong>System</strong></td><td><code>AT+FACTORY_RESET=1</code></td><td>Wipe all settings &amp; restore defaults</td><td>❌ <strong>Local Serial Only</strong></td></tr><tr><td><strong>Wi-Fi</strong></td><td><code>AT+WIFI_SSID</code> / <code>AT+WIFI_PASS</code> / <code>AT+WIFI_EN</code></td><td>Set credentials or toggle Wi-Fi STA</td><td>✅</td></tr><tr><td><strong>4G LTE</strong></td><td><code>AT+4G=?</code> / <code>AT+4G=RECONNECT</code></td><td>Show 4G state/IP/RSSI/OP/IMEI/ICCID or redial</td><td>✅</td></tr><tr><td><strong>4G LTE</strong></td><td><code>AT+4G_EN</code> / <code>AT+4G_PREFER_WIFI</code> / <code>AT+4G_KEEP_AP</code> / <code>AT+4G_APN</code></td><td>Control 4G power, routing priority, AP keep-alive, APN</td><td>✅</td></tr><tr><td><strong>4G LTE</strong></td><td><code>AT+4G_AT=&lt;cmd&gt;</code></td><td>Send raw diagnostic AT directly to ML307R modem</td><td>❌ <strong>Local Serial Only</strong></td></tr><tr><td><strong>Modes</strong></td><td>`AT+PTT_MODE=NRL\</td><td>DMR\</td><td>FMO\</td><td>ESPNOW`</td><td>Switch active communication mode &amp; PTT target</td><td>✅</td></tr><tr><td><strong>NRL</strong></td><td><code>AT+CALLSIGN</code> / <code>AT+SSID</code> / <code>AT+SERVER</code> / <code>AT+PORT</code></td><td>Configure NRL identity and server</td><td>✅</td></tr><tr><td><strong>DMR</strong></td><td><code>AT+DMR_SERVER</code> / <code>AT+DMR_PASS</code> / <code>AT+DMR_CALL</code> / <code>AT+DMR_ID</code> / <code>AT+DMR_ESSID</code> / <code>AT+DMR_TG</code> / <code>AT+DMR_SLOT</code> / <code>AT+DMR_CC</code></td><td>Full DMR configuration (prefix <code>P</code> on <code>DMR_TG</code> for private call)</td><td>✅</td></tr><tr><td><strong>Media</strong></td><td>`AT+TARGET=LOCAL\</td><td>NET\</td><td>BOTH<code> / </code>AT+BEACON=&lt;path&gt;,&lt;min&gt;`</td><td>Control media output target &amp; timed voice beacons</td><td>✅</td></tr><tr><td><strong>RF</strong></td><td><code>AT+RADIO=?</code> / <code>AT+RADIO_RXF</code> / <code>AT+RADIO_TXF</code> / <code>AT+DMO...</code></td><td><code>bh4tdv_rf</code> only: SR-110U transceiver control</td><td>✅</td></tr></tbody></table></div>
+<hr></section><section class="chapter" id="ch08"><h1>Chapter 8: Troubleshooting Tree, Performance &amp; Custom Web UI</h1>
+<hr>
+<h2>1. 30-Second Troubleshooting Decision Tree</h2>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid Architecture / Flow Diagram</div><pre class="mermaid-src">flowchart TD
+    S[&quot;Issue?&quot;] --&gt; Q1{&quot;Powers on &amp; screen/LED active?&quot;}
+    Q1 -- &quot;No&quot; --&gt; F1[&quot;Check 5V USB data cable / battery; verify exact board target firmware&quot;]
+    Q1 -- &quot;Yes&quot; --&gt; Q2{&quot;Network online? (Wi-Fi IP or 4G -xxdB)&quot;}
+    Q2 -- &quot;Wi-Fi fails&quot; --&gt; F2[&quot;Ensure 2.4 GHz (no 5 GHz); hold BOOT 5s to reset &amp; run /setup&quot;]
+    Q2 -- &quot;4G SIM?/REG/ERR&quot; --&gt; F3[&quot;Power-cycle &amp; reseat Nano-SIM; check antenna; run AT+4G=? via serial&quot;]
+    Q2 -- &quot;Online&quot; --&gt; Q3{&quot;Can you hear incoming voice?&quot;}
+    Q3 -- &quot;No RX audio&quot; --&gt; F4[&quot;Verify active mode (NRL/DMR/FMO) &amp; green server link; check 3.5mm jack on gezipai_4g&quot;]
+    Q3 -- &quot;RX OK, no TX&quot; --&gt; F5[&quot;Check /audio live VU meter; raise mic_volume/PCM gain; verify PTT or SQL polarity&quot;]
+    Q3 -- &quot;Echo / stutter&quot; --&gt; F6[&quot;Enable AEC + 200Hz HPF; lower speaker vol; wait for RadioID DB sync to finish&quot;]</pre></div>
+<hr>
+<h2>2. Top 12 Expert FAQs &amp; Root-Cause Fixes</h2>
+<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Symptom</th><th>Root Cause</th><th>Fix</th></tr></thead><tbody><tr><td>1</td><td><strong>Saved new Wi-Fi via AP but still offline</strong></td><td>5 GHz SSID, typo, or old pre-v0.8.130 backoff timer</td><td>Use 2.4 GHz Wi-Fi, upgrade to <code>v0.8.134</code>, inspect <code>WiFi: last_reason</code> (15=bad password, 201=not found)</td></tr><tr><td>2</td><td><strong>DMR <code>AUTH_FAIL</code> on BrandMeister</strong></td><td>BrandMeister requires a personal Hotspot Security password</td><td>Set Hotspot Security password in BM SelfCare and save it in <code>/dmr</code> server preset</td></tr><tr><td>3</td><td><strong>SPI LCD froze during DMR voice</strong></td><td>Legacy PSRAM LCD DMA buffer contended with Flash writes</td><td>Fixed in <code>v0.8.132+</code> (11.25 KB internal DMA SRAM + 40 MHz SPI + debounced cache writes)</td></tr><tr><td>4</td><td><strong>DMR shows numeric ID instead of callsign</strong></td><td>Offline RadioID directory not yet downloaded</td><td>Open <code>/dmr</code> and click <strong>Update CN/Asia RadioID DB</strong></td></tr><tr><td>5</td><td><strong>2900W offline LOOP button silent</strong></td><td>Legacy build waited for network before starting audio</td><td>Fixed in <code>v0.8.120+</code> — works completely offline immediately after power-on</td></tr><tr><td>6</td><td><strong><code>gezipai_4g</code> shows <code>4G ERR</code> or no 4G UI</strong></td><td>Wrong firmware flashed (<code>gezipai</code> instead of <code>gezipai_4g</code>)</td><td>Flash the <code>gezipai_4g</code> build and verify <code>AT+4G=?</code> reports <code>MODEL=ML307R</code></td></tr><tr><td>7</td><td><strong>Speaker still plays with 3.5mm headphones</strong></td><td>Plug not fully seated on <code>GPIO16</code> detect switch</td><td>Seat plug firmly; confirm <code>IO: earphone inserted -&gt; speaker PA muted</code> in serial log</td></tr><tr><td>8</td><td><strong>External radio stuck in TX or never keys</strong></td><td>Inverted SQL/PTT polarity</td><td>Toggle <code>SQL1</code>/<code>SQL2</code>/<code>PTT2</code> active level live in Web <code>/audio</code></td></tr><tr><td>9</td><td><strong>Low internal heap with many features on</strong></td><td>TLS/MQTT/DMR/ESP-SR share internal DRAM</td><td>Keep unused optional modules disabled on Overview (<code>/</code>)</td></tr><tr><td>10</td><td><strong>Web portal occasionally refuses connection</strong></td><td>Embedded HTTP server allows 3 concurrent sockets</td><td>Close extra tabs; keep third-party polling serialized</td></tr><tr><td>11</td><td><strong>Opening serial port resets ESP32-S3</strong></td><td>Terminal software toggles USB-Serial/JTAG <code>DTR</code>/<code>RTS</code></td><td>Open serial port with <code>DTR=False, RTS=False</code></td></tr><tr><td>12</td><td><strong>Third-party web dashboard hits CORS error</strong></td><td>Pre-v0.8.134 firmware lacked CORS header</td><td>Upgrade to <code>v0.8.134+</code> — all JSON endpoints return <code>Access-Control-Allow-Origin: *</code></td></tr></tbody></table></div>
+<hr>
+<h2>3. Building Your Own Web UI &amp; Deep Developer Links</h2>
+<ul>
+<li><strong>Complete HTTP/JSON API Specification &amp; Live Caller Wallboard Sample</strong>: <a href="#api">docs/web-api.en.md</a></li>
+<li><strong>System Architecture</strong>: <a href="../../architecture.md">docs/architecture.md</a></li>
+<li><strong>FMO Device Activation API</strong>: <a href="../../fmo-device-activate-api.md">docs/fmo-device-activate-api.md</a></li>
+<li><strong>BH4TDV-RF Companion Notes</strong>: <a href="../../bh4tdv-rf.md">docs/bh4tdv-rf.md</a></li>
+<li><strong>Unit Testing Guide</strong>: <a href="../../testing.md">docs/testing.md</a></li>
+</ul>
+<hr></section><section class="chapter" id="api"><h1>NRL-ESP32 HTTP / Web API Reference (Third-Party Web UI Developer Guide)</h1>
+<blockquote><strong>Language / 语言</strong>：<a href="#api">中文</a> | <strong>English</strong><br>Firmware Version: <strong>v0.8.134+</strong><br>Audience: Third-party developers building custom Web dashboards, club wallboards, mobile companion apps, Home Assistant integrations, or automation scripts for NRL-ESP32 devices.</blockquote>
+<hr>
+<h2>1. Quick Integration Rules</h2>
+<h3>1.1 Device Base URLs</h3>
+<div class="tbl-wrap"><table><thead><tr><th>Scenario</th><th>URL</th><th>Example</th></tr></thead><tbody><tr><td>LAN IP</td><td><code>http://&lt;STA_IP&gt;</code></td><td><code>http://192.168.31.210</code></td></tr><tr><td>mDNS Hostname</td><td><code>http://&lt;callsign&gt;-&lt;ssid&gt;.local</code></td><td><code>http://bh4rpn-67.local</code> (lowercase)</td></tr><tr><td>Config SoftAP</td><td><code>http://192.168.4.1</code></td><td>Hotspot SSID: <code>NRL-&lt;CALLSIGN&gt;-&lt;SUFFIX&gt;</code></td></tr></tbody></table></div>
+<h3>1.2 Embedded HTTP Server Constraints (Important)</h3>
+<p>The firmware runs <code>esp_http_server</code> on port <code>80</code>. Follow these guidelines for rock-solid reliability:</p>
+<ol>
+<li><strong>Concurrency limit</strong>: <code>max_open_sockets = 3</code> (LRU purge enabled). Avoid &gt; 2 simultaneous in-flight requests; serialize polling calls.</li>
+<li><strong>Recommended polling cadence</strong>:</li>
+</ol>
+<ul>
+<li>Dashboard / live caller (<code>GET /api/status</code>): <strong>1000 ms</strong></li>
+<li>Real-time mic level meter (<code>GET /vox_level</code>): <strong>100–150 ms</strong> (only while the Audio page is visible)</li>
+<li>APRS / GPS stations (<code>GET /aprs/stations</code>): <strong>1500–3000 ms</strong></li>
+<li>DMR / FMO / OTA status pages: <strong>1500–3000 ms</strong></li>
+</ul>
+<ol>
+<li><strong>CORS support</strong>: Every <code>application/json</code> response automatically includes <code>Access-Control-Allow-Origin: *</code> and <code>Cache-Control: no-store</code>. Standard <code>GET</code> and <code>POST</code> (<code>Content-Type: application/x-www-form-urlencoded</code>) are browser &quot;simple requests&quot; and work cross-origin <strong>without CORS preflight (<code>OPTIONS</code>)</strong>.</li>
+<li><strong>Form encoding</strong>: Configuration write endpoints accept standard <code>application/x-www-form-urlencoded</code> bodies (<code>&quot;1&quot;</code> / <code>&quot;0&quot;</code> for booleans unless noted otherwise).</li>
+</ol>
+<hr>
+<h2>2. System Telemetry &amp; Core Control APIs</h2>
+<h3>2.1 <code>GET /api/status</code> — Global Snapshot &amp; Live Caller Telemetry</h3>
+<p>Primary read-only endpoint returning identity, Wi-Fi/4G status, active communication mode, unified live/last-heard caller (<code>rx</code>), memory, battery, and enabled feature flags.</p>
+<p><strong>Example Response (<code>200 OK</code>, <code>application/json</code>)</strong>:</p>
+<pre class="code-block"><code>{
+  &quot;board&quot;: &quot;GEZIPAI-4G&quot;,
+  &quot;version&quot;: &quot;0.8.134&quot;,
+  &quot;callsign&quot;: &quot;BH4RPN&quot;,
+  &quot;callsign_ssid&quot;: 67,
+  &quot;active_callsign&quot;: &quot;BH4RPN-67&quot;,
+  &quot;ap_ip&quot;: &quot;192.168.4.1&quot;,
+  &quot;ap_active&quot;: false,
+  &quot;ap_ssid&quot;: &quot;NRL-BH4RPN-1DAC&quot;,
+  &quot;sta_ip&quot;: &quot;192.168.31.210&quot;,
+  &quot;sta_connected&quot;: true,
+  &quot;wifi_connected&quot;: true,
+  &quot;wifi_ssid&quot;: &quot;MyWiFi&quot;,
+  &quot;wifi_enabled&quot;: true,
+  &quot;wifi_rssi&quot;: -55,
+  &quot;nrl_linked&quot;: true,
+  &quot;server_host&quot;: &quot;js.nrlptt.com&quot;,
+  &quot;server_port&quot;: 60050,
+  &quot;voice_codec&quot;: &quot;G.711&quot;,
+  &quot;ptt_active&quot;: false,
+  &quot;sql_active&quot;: false,
+  &quot;fmo_enabled&quot;: false,
+  &quot;fmo_connected&quot;: false,
+  &quot;fmo_tx&quot;: false,
+  &quot;fmo_server&quot;: &quot;&quot;,
+  &quot;uptime_s&quot;: 1245,
+  &quot;comm_mode&quot;: &quot;NRL&quot;,
+  &quot;dmr_active&quot;: false,
+  &quot;dmr_connected&quot;: false,
+  &quot;dmr_state&quot;: &quot;IDLE&quot;,
+  &quot;dmr_host&quot;: &quot;dmr.nrlptt.com&quot;,
+  &quot;dmr_tg&quot;: 46001,
+  &quot;dmr_slot&quot;: 2,
+  &quot;dmr_cc&quot;: 1,
+  &quot;rx&quot;: {
+    &quot;active&quot;: true,
+    &quot;source&quot;: &quot;NRL&quot;,
+    &quot;callsign&quot;: &quot;BG4XYZ-7&quot;,
+    &quot;base_callsign&quot;: &quot;BG4XYZ&quot;,
+    &quot;ssid&quot;: 7,
+    &quot;dmr_id&quot;: 4601234,
+    &quot;tg_id&quot;: 0,
+    &quot;slot&quot;: 0,
+    &quot;private_call&quot;: false,
+    &quot;codec&quot;: &quot;G.711&quot;
+  },
+  &quot;heap_free&quot;: 72611,
+  &quot;psram_free&quot;: 2555604,
+  &quot;battery_mv&quot;: 4082,
+  &quot;has_battery&quot;: true,
+  &quot;features&quot;: {
+    &quot;nrl&quot;: true,
+    &quot;dmr&quot;: false,
+    &quot;fmo&quot;: false,
+    &quot;aprs&quot;: false,
+    &quot;signaling&quot;: false,
+    &quot;media&quot;: false,
+    &quot;serial&quot;: false
+  },
+  &quot;cellular&quot;: {
+    &quot;supported&quot;: true,
+    &quot;enabled&quot;: true,
+    &quot;connected&quot;: true,
+    &quot;sim_ready&quot;: true,
+    &quot;registered&quot;: true,
+    &quot;state&quot;: &quot;ONLINE&quot;,
+    &quot;csq&quot;: 21,
+    &quot;rssi_dbm&quot;: -71,
+    &quot;ip&quot;: &quot;10.23.138.63&quot;,
+    &quot;operator&quot;: &quot;CHN-CT&quot;,
+    &quot;model&quot;: &quot;ML307R&quot;,
+    &quot;imei&quot;: &quot;867272084340642&quot;,
+    &quot;iccid&quot;: &quot;89860320040254073927&quot;,
+    &quot;apn&quot;: &quot;&quot;,
+    &quot;prefer_wifi&quot;: true,
+    &quot;keep_ap_on_4g&quot;: true,
+    &quot;reconnects&quot;: 0
+  }
+}</code></pre>
+<h4><code>rx</code> Live / Last-Heard Caller Schema</h4>
+<div class="tbl-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>active</code></td><td>boolean</td><td><code>true</code> while actively receiving voice; <code>false</code> when idle (remaining fields hold last-heard caller)</td></tr><tr><td><code>source</code></td><td>string</td><td>Voice origin: <code>&quot;NRL&quot;</code> / <code>&quot;DMR&quot;</code> / <code>&quot;FMO&quot;</code> / <code>&quot;ESPNOW&quot;</code> / <code>&quot;&quot;</code></td></tr><tr><td><code>callsign</code></td><td>string</td><td>Display callsign (NRL includes <code>-SSID</code>; DMR shows RadioID callsign or <code>&quot;ID &lt;num&gt;&quot;</code>)</td></tr><tr><td><code>base_callsign</code></td><td>string</td><td>Base callsign without SSID</td></tr><tr><td><code>ssid</code></td><td>number</td><td>NRL SSID (<code>0..255</code>, <code>0</code> for non-NRL)</td></tr><tr><td><code>dmr_id</code></td><td>number</td><td>Caller DMR ID (<code>0</code> if unavailable)</td></tr><tr><td><code>tg_id</code></td><td>number</td><td>DMR Talkgroup or Private Call target ID (<code>0</code> for non-DMR)</td></tr><tr><td><code>slot</code></td><td>number</td><td>DMR Timeslot <code>1</code> or <code>2</code> (<code>0</code> for non-DMR)</td></tr><tr><td><code>private_call</code></td><td>boolean</td><td><code>true</code> for DMR Private Call</td></tr><tr><td><code>codec</code></td><td>string</td><td>Active receive codec: <code>&quot;G.711&quot;</code> / <code>&quot;Opus&quot;</code> / <code>&quot;AMBE&quot;</code></td></tr></tbody></table></div>
+<blockquote><strong>Note</strong>: The <code>cellular</code> object is included only on boards equipped with an onboard 4G modem (e.g., <code>gezipai_4g</code>).</blockquote>
+<hr>
+<h3>2.2 <code>GET /ping</code> — Liveness Probe</h3>
+<p>Returns <code>200 OK</code>, <code>text/plain</code> body <code>&quot;ok&quot;</code>. Ideal for detecting reboot completion.</p>
+<h3>2.3 <code>POST /api/comm_mode</code> — Switch Active Voice Mode (Mutually Exclusive)</h3>
+<div class="tbl-wrap"><table><thead><tr><th>Parameter</th><th>Required</th><th>Values</th></tr></thead><tbody><tr><td><code>mode</code></td><td>Yes</td><td><code>nrl</code> \</td><td><code>dmr</code> \</td><td><code>fmo</code></td></tr></tbody></table></div>
+<p><strong>Response</strong>: <code>{&quot;ok&quot;:true,&quot;comm_mode&quot;:&quot;DMR&quot;}</code></p>
+<h3>2.4 <code>POST /api/features</code> — Toggle Optional Extension Modules</h3>
+<div class="tbl-wrap"><table><thead><tr><th>Parameter</th><th>Required</th><th>Values</th></tr></thead><tbody><tr><td><code>feature</code></td><td>Yes</td><td><code>aprs</code> \</td><td><code>signaling</code> \</td><td><code>media</code> \</td><td><code>serial</code></td></tr><tr><td><code>enabled</code></td><td>Yes</td><td><code>1</code> / <code>true</code> or <code>0</code> / <code>false</code></td></tr></tbody></table></div>
+<p><strong>Response</strong>: <code>{&quot;ok&quot;:true,&quot;feature&quot;:&quot;aprs&quot;,&quot;enabled&quot;:true}</code></p>
+<h3>2.5 <code>POST /api/system</code> — System Power &amp; Reset Actions</h3>
+<div class="tbl-wrap"><table><thead><tr><th><code>action</code> Value</th><th>Behavior</th></tr></thead><tbody><tr><td><code>reboot</code></td><td>Soft-reboot after 500 ms</td></tr><tr><td><code>reset_net</code></td><td>Wipe saved Wi-Fi credentials and reboot into Config AP mode</td></tr><tr><td><code>factory_reset</code></td><td>Restore all factory defaults and reboot</td></tr></tbody></table></div>
+<p><strong>Response</strong>: <code>{&quot;ok&quot;:true,&quot;action&quot;:&quot;reboot&quot;}</code></p>
+<h3>2.6 <code>POST /api/at</code> — Execute Local AT Command</h3>
+<ul>
+<li>Parameter: <code>cmd</code> (e.g., <code>AT+4G=?</code>, <code>AT+READ=123</code>)</li>
+<li>Response: <code>200 OK</code>, <code>text/plain</code> raw AT response (<code>ERR: invalid AT command</code> if rejected).</li>
+<li>Security restriction: <code>AT+FACTORY_RESET</code> and <code>AT+4G_AT</code> are restricted to physical serial UART only.</li>
+</ul>
+<hr>
+<h2>3. Wi-Fi &amp; 4G Cellular APIs</h2>
+<h3>3.1 <code>GET /scan</code> — Scan Nearby 2.4 GHz Wi-Fi Networks</h3>
+<p>Returns a JSON array:</p>
+<pre class="code-block"><code>[{&quot;ssid&quot;:&quot;HomeWiFi&quot;,&quot;rssi&quot;:-52,&quot;channel&quot;:6,&quot;auth&quot;:&quot;WPA2-PSK&quot;,&quot;open&quot;:false}]</code></pre>
+<h3>3.2 <code>POST /save_wifi</code> — Manage Wi-Fi Credentials, Profiles &amp; Static IP</h3>
+<ul>
+<li><strong>Connect / add network</strong>: <code>wifi_ssid</code>, <code>wifi_password</code> (may also include first-boot setup fields <code>server_host</code>, <code>server_port</code>, <code>callsign</code>, <code>callsign_ssid</code>)</li>
+<li><strong>Manage up to 5 saved profiles</strong>: <code>wifi_profile_action</code> (<code>delete</code> / <code>up</code> / <code>down</code>) + <code>wifi_profile_index</code> (<code>0..4</code>)</li>
+<li><strong>Static IP</strong>: <code>wifi_dhcp</code> (<code>&quot;1&quot;</code>/<code>&quot;0&quot;</code>), <code>wifi_ip</code>, <code>wifi_mask</code>, <code>wifi_gateway</code>, <code>wifi_dns</code></li>
+<li><strong>Wi-Fi master switch</strong>: <code>wifi_enabled</code> (<code>&quot;1&quot;</code>/<code>&quot;0&quot;</code>)</li>
+<li>Pass <code>ajax=1</code> to receive JSON <code>{&quot;ok&quot;:true,...}</code> instead of HTML.</li>
+</ul>
+<h3>3.3 <code>POST /save_4g</code> — Configure or Redial ML307R 4G Modem (4G Boards Only)</h3>
+<div class="tbl-wrap"><table><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody><tr><td><code>action=reconnect</code></td><td>Trigger immediate 4G redial; returns <code>{&quot;ok&quot;:true,&quot;action&quot;:&quot;reconnect&quot;}</code></td></tr><tr><td><code>cellular_enabled</code></td><td><code>&quot;1&quot;</code> / <code>&quot;0&quot;</code> — enable/disable onboard ML307R modem</td></tr><tr><td><code>cellular_prefer_wifi</code></td><td><code>&quot;1&quot;</code> = prefer Wi-Fi when both online; <code>&quot;0&quot;</code> = prefer 4G</td></tr><tr><td><code>cellular_keep_ap</code></td><td><code>&quot;1&quot;</code> = keep management SoftAP active when online via 4G only</td></tr><tr><td><code>cellular_apn</code></td><td>Optional custom APN (empty = carrier auto)</td></tr></tbody></table></div>
+<hr>
+<h2>4. NRL Voice &amp; Server List APIs</h2>
+<h3>4.1 <code>GET /nrl/servers</code> &amp; <code>GET /nrl/servers/refresh</code> &amp; <code>POST /nrl/servers</code></h3>
+<p>Read built-in + cloud-synced NRL servers, force cloud refresh, or save custom server entries.</p>
+<h3>4.2 <code>POST /save_nrl</code> — Save NRL, Audio, VOX &amp; Polarity Settings (Supports Partial Updates)</h3>
+<p>Include <code>ajax=1</code> for JSON response.</p>
+<p><strong>NRL Parameters</strong>: <code>server_host</code>, <code>server_port</code> (<code>1..65535</code>), <code>callsign</code>, <code>callsign_ssid</code> (<code>0..255</code>), <code>channel</code> (<code>0..7</code>), <code>voice_codec</code> (<code>0</code>=G.711, <code>1</code>=Opus), <code>voice_payload_bytes</code> (<code>160..500</code>), <code>ptt_timeout</code> (<code>5..3600</code>), <code>tail_suppress_ms</code> (<code>0..5000</code>).</p>
+<p><strong>Audio / VOX / Hardware Parameters</strong>: <code>mic_volume</code> (<code>0..255</code>), <code>mic_pcm_gain</code> (<code>0.1..5.0</code>), <code>line_out_volume</code> (<code>0..255</code>), <code>aec_enabled</code>, <code>aec_reference_source</code> (<code>0</code>=network playback, <code>1</code>=second mic), <code>ai_noise_enabled</code>, <code>mic_hpf_enabled</code>, <code>vox_enabled</code>, <code>vox_open_db</code>, <code>vox_close_db</code>, <code>vox_attack_ms</code>, <code>vox_hang_ms</code>, <code>sql1_active_level</code>, <code>sql2_active_level</code>, <code>ptt2_active_level</code>, <code>ptt_output_select</code>, <code>battery_actual_mv</code>, <code>battery_cal_milli</code>, <code>audio_reset_defaults=1</code>.</p>
+<hr>
+<h2>5. DMR &amp; RadioID Directory APIs</h2>
+<div class="tbl-wrap"><table><thead><tr><th>Endpoint</th><th>Method</th><th>Description</th></tr></thead><tbody><tr><td><code>/dmr/status</code></td><td><code>GET</code></td><td>Full DMR state, active/last RX (<code>rx_src_id</code>, <code>rx_callsign</code>, <code>rx_dst_id</code>, <code>rx_slot</code>), <code>xombe</code> codec timings (<code>enc_last_us</code>, <code>dec_last_us</code>), <code>config</code>, <code>servers[]</code>, <code>tgs[]</code>, and <code>directory</code> stats</td></tr><tr><td><code>/dmr/config</code></td><td><code>POST</code></td><td>Save <code>callsign</code>, <code>host</code>, <code>port</code>, <code>password</code>, <code>dmr_id</code>, <code>essid</code>, <code>tg_id</code>, <code>private_call</code>, <code>slot</code>, <code>color_code</code>, <code>rx_freq_hz</code>, <code>tx_freq_hz</code>, <code>options</code>, <code>open_quant</code>, <code>ns_enabled</code></td></tr><tr><td><code>/dmr/presets</code></td><td><code>POST</code></td><td>Manage server presets (<code>kind=server</code>, `action=add\</td><td>select\</td><td>remove<code>, per-server </code>password<code>) and TG presets (</code>kind=tg<code>, </code>action=add\</td><td>remove`)</td></tr><tr><td><code>/dmr/ptt</code></td><td><code>POST</code></td><td><code>action=tg4000</code> (unlink dynamic TG) or `ptt=1\</td><td>0` (web PTT)</td></tr><tr><td><code>/dmr/dir/update</code></td><td><code>POST</code></td><td>Update offline RadioID DB (`scope=cn\</td><td>asia<code>) or </code>action=clear`</td></tr><tr><td><code>/dmr/dir/lookup?id=4600001</code></td><td><code>GET</code></td><td>Resolve a DMR ID to callsign (<code>{&quot;ok&quot;:true,&quot;id&quot;:...,&quot;callsign&quot;:&quot;...&quot;}</code>)</td></tr></tbody></table></div>
+<hr>
+<h2>6. FMO-V4, Audio Meter, APRS, Signaling, Media, RF &amp; OTA APIs</h2>
+<div class="tbl-wrap"><table><thead><tr><th>Module</th><th>Endpoint</th><th>Method</th><th>Summary</th></tr></thead><tbody><tr><td><strong>FMO-V4</strong></td><td><code>/fmo/status</code> <code>/fmo/config</code> <code>/fmo/qso</code> <code>/fmo/favorites</code> <code>/fmo/activate</code> <code>/fmo/cert/*</code></td><td><code>GET</code>/<code>POST</code></td><td>FMO link state, discovered servers, favorites, QSO control, certificate activation (<a href="fmo-device-activate-api.md">fmo-device-activate-api.md</a>) &amp; PEM uploads</td></tr><tr><td><strong>Audio Meter</strong></td><td><code>/vox_level</code></td><td><code>GET</code></td><td>Live mic level (<code>meter_db</code>, <code>peak_db</code>, <code>aes17_db</code>, <code>vox_active</code>) for 10 Hz VU meters</td></tr><tr><td><strong>APRS &amp; GPS</strong></td><td><code>/aprs/stations</code> &amp; <code>/save_aprs</code></td><td><code>GET</code>/<code>POST</code></td><td>Heard station table, GPS fix/satellites, APRS-IS verified status, 6-way iGate matrix, manual beacon/message</td></tr><tr><td><strong>Signaling</strong></td><td><code>/save_signaling</code></td><td><code>POST</code></td><td>CW / MDC1200 / DTMF / CTCSS decode &amp; tail-encode routes</td></tr><tr><td><strong>Media / Nanny</strong></td><td><code>/save_media</code> &amp; <code>/media/playlist</code></td><td><code>POST</code></td><td>Playback target (<code>LOCAL</code>/<code>NET</code>/<code>BOTH</code>), web radio favorites, SMB, timed beacon, playlist control</td></tr><tr><td><strong>Serial / GPS</strong></td><td><code>/save_serial</code></td><td><code>POST</code></td><td>UART1 (SCI) &amp; UART2 (GPS NMEA) pinout and baud configuration</td></tr><tr><td><strong>RF &amp; Sensors</strong></td><td><code>/radio/status</code> <code>/save_radio</code> <code>/sensors/status</code> <code>/sensors/i2c-scan</code></td><td><code>GET</code>/<code>POST</code></td><td><code>bh4tdv_rf</code> only: SR-110U transceiver control, AHT20/compass telemetry, I2C bus scan</td></tr><tr><td><strong>OTA &amp; Flash</strong></td><td><code>/ota/status</code> <code>/ota/config</code> <code>/ota/check</code> <code>/ota/install</code> <code>/update</code></td><td><code>GET</code>/<code>POST</code></td><td>Cloud OTA check/install (<code>version</code>) or direct <code>.bin</code> upload (<code>multipart/form-data</code>)</td></tr></tbody></table></div>
+<hr>
+<h2>7. Integration Examples</h2>
+<h3>7.1 <code>curl</code> Quick Commands</h3>
+<pre class="code-block"><code># Query global status + live caller + 4G telemetry
+curl -s http://192.168.31.210/api/status | jq &#x27;{mode: .comm_mode, rx: .rx, cellular: .cellular}&#x27;
+
+# Switch active voice mode to DMR
+curl -X POST http://192.168.31.210/api/comm_mode -d &quot;mode=dmr&quot;
+
+# Prioritize 4G over Wi-Fi
+curl -X POST http://192.168.31.210/save_4g -d &quot;cellular_enabled=1&amp;cellular_prefer_wifi=0&amp;cellular_keep_ap=1&quot;
+
+# Soft reboot
+curl -X POST http://192.168.31.210/api/system -d &quot;action=reboot&quot;</code></pre>
+<h3>7.2 Standalone Third-Party &quot;Live Caller Wallboard&quot; (Single HTML File)</h3>
+<p>Save as <code>caller-wallboard.html</code> and open directly in any browser:</p>
+<pre class="code-block"><code>&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+  &lt;meta charset=&quot;utf-8&quot;&gt;
+  &lt;title&gt;NRL-ESP32 Live Caller Wallboard&lt;/title&gt;
+  &lt;style&gt;
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+    .card { width: 380px; padding: 24px; border-radius: 16px; background: #1e293b; border: 2px solid #334155; transition: .2s; }
+    .card.live { border-color: #22c55e; box-shadow: 0 0 24px rgba(34,197,94,.35); }
+    .call { font-size: 42px; font-weight: 800; font-family: monospace; margin: 12px 0; }
+    .meta { color: #94a3b8; font-size: 14px; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;div class=&quot;card&quot; id=&quot;card&quot;&gt;
+    &lt;div id=&quot;state&quot;&gt;Standby...&lt;/div&gt;
+    &lt;div class=&quot;call&quot; id=&quot;call&quot;&gt;--&lt;/div&gt;
+    &lt;div class=&quot;meta&quot; id=&quot;meta&quot;&gt;Connecting to device...&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;script&gt;
+    const DEVICE = &#x27;http://192.168.31.210&#x27;; // Replace with your device IP or .local hostname
+    async function poll() {
+      try {
+        const s = await (await fetch(DEVICE + &#x27;/api/status&#x27;, { cache: &#x27;no-store&#x27; })).json();
+        const rx = s.rx || {};
+        document.getElementById(&#x27;card&#x27;).classList.toggle(&#x27;live&#x27;, !!rx.active);
+        document.getElementById(&#x27;state&#x27;).textContent = rx.active ? &#x27;● RECEIVING (&#x27; + rx.source + &#x27;)&#x27; : &#x27;Last Heard · Local &#x27; + s.active_callsign;
+        document.getElementById(&#x27;call&#x27;).textContent = rx.callsign || &#x27;--&#x27;;
+        document.getElementById(&#x27;meta&#x27;).textContent =
+          [rx.source, rx.dmr_id ? &#x27;ID &#x27; + rx.dmr_id : &#x27;&#x27;, rx.tg_id ? &#x27;TG &#x27; + rx.tg_id : &#x27;&#x27;, rx.codec].filter(Boolean).join(&#x27; · &#x27;) || (&#x27;Mode: &#x27; + s.comm_mode);
+      } catch (e) {
+        document.getElementById(&#x27;meta&#x27;).textContent = &#x27;Error: &#x27; + e.message;
+      }
+    }
+    poll();
+    setInterval(poll, 1000);
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></section>
+  </main>
+</div>
+</body>
+</html>

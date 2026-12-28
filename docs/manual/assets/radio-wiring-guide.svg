@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="880" height="340" rx="16" fill="#0f172a"/>
+  <text x="440" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">外接电台网关接线与 PTT / SQL 极性对照（3188 vs 2900W）</text>
+
+  <!-- Left: NRL-ESP32 Gateway -->
+  <rect x="34" y="64" width="286" height="240" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <text x="177" y="92" text-anchor="middle" fill="#7dd3fc" font-size="14" font-weight="700">NRL-ESP32 网关控制板</text>
+  <text x="177" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">bh4tdv (3188) / bh4tdv_2900w (双电台)</text>
+
+  <g font-family="monospace" font-size="11.5">
+    <rect x="48" y="124" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="142" fill="#fca5a5">PTT1_OUT : 3188=IO8  | 2900W=IO39</text>
+    <rect x="48" y="158" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="176" fill="#fdba74">PTT2_OUT : 2900W=IO38 (极性可调)</text>
+    <rect x="48" y="192" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="210" fill="#86efac">SQL1_IN  : 3188=IO17 | 2900W=IO41</text>
+    <rect x="48" y="226" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="244" fill="#86efac">SQL2_IN  : 3188=IO18 | 2900W=IO40</text>
+    <rect x="48" y="260" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="278" fill="#7dd3fc">AUDIO    : ES8311 LINE_OUT ↔ MIC_IN</text>
+  </g>
+
+  <!-- Wires in middle -->
+  <g stroke-width="2.2" fill="none">
+    <path d="M320 138 L556 116" stroke="#ef4444"/>
+    <path d="M320 172 L556 154" stroke="#f97316" stroke-dasharray="6,4"/>
+    <path d="M320 206 L556 196" stroke="#22c55e"/>
+    <path d="M320 240 L556 232" stroke="#22c55e" stroke-dasharray="6,4"/>
+    <path d="M320 274 L556 274" stroke="#38bdf8"/>
+  </g>
+
+  <!-- Wire Badges -->
+  <rect x="372" y="104" width="132" height="22" rx="11" fill="#450a0a" stroke="#ef4444"/>
+  <text x="438" y="119" text-anchor="middle" fill="#fecaca" font-size="10.5">控制电台发射 (光耦/MOS)</text>
+  <rect x="372" y="184" width="132" height="22" rx="11" fill="#052e16" stroke="#22c55e"/>
+  <text x="438" y="199" text-anchor="middle" fill="#bbf7d0" font-size="10.5">电台静噪触发上行</text>
+  <rect x="372" y="262" width="132" height="22" rx="11" fill="#172554" stroke="#38bdf8"/>
+  <text x="438" y="277" text-anchor="middle" fill="#bae6fd" font-size="10.5">双向隔离音频 + 共地</text>
+
+  <!-- Right: External Radio -->
+  <rect x="560" y="64" width="286" height="240" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/>
+  <text x="703" y="92" text-anchor="middle" fill="#86efac" font-size="14" font-weight="700">外接车台 / 手台 / 中继台</text>
+  <text x="703" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">Moto 3188 · 2900W · Yaesu · K头手台</text>
+
+  <g font-size="11.5" fill="#e2e8f0">
+    <text x="576" y="138">• <tspan fill="#fca5a5" font-weight="700">PTT 输入</tspan>：多数电台低电平拉地发射</text>
+    <text x="576" y="158">• <tspan fill="#fdba74" font-weight="700">双台切换</tspan>：Web 可选 PTT1 / PTT2 / 双发</text>
+    <text x="576" y="186">• <tspan fill="#86efac" font-weight="700">SQL 极性注意（极易踩坑！）</tspan>：</text>
+    <text x="588" y="206" fill="#cbd5e1">3188 SQL1 默认<tspan fill="#fcd34d">高有效</tspan>，SQL2 低有效</text>
+    <text x="588" y="226" fill="#cbd5e1">2900W SQL1/SQL2 均默认<tspan fill="#fcd34d">低有效</tspan></text>
+    <text x="588" y="246" fill="#94a3b8">可在 Web /audio 页实时翻转极性</text>
+    <text x="576" y="278">• <tspan fill="#7dd3fc" font-weight="700">抗干扰</tspan>：加 600Ω 隔离牛 + 磁环防 RF 串扰</text>
+  </g>
+</svg>

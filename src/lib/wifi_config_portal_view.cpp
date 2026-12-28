@@ -1186,6 +1186,22 @@ std::string WifiConfigPortalView_BuildHomeCards(void)
       <button type="button" class="secondary btn-small" id="dash-reboot-btn" onclick="systemAction('reboot')" data-i18n="dashReboot">Reboot</button>
       <button type="button" class="secondary danger-outline btn-small" id="dash-factory-reset-btn" onclick="systemAction('factory_reset')" data-i18n="dashFactoryReset">Factory Reset</button>
     </div>
+  </section>
+  <section class="caller-card" id="dash-caller-panel">
+    <div class="caller-main">
+      <div class="caller-head">
+        <span class="caller-title" data-i18n="dashCallerTitle">Current Caller</span>
+        <span class="pill" id="dash-caller-pill"><i class="dot"></i><span id="dash-caller-state" data-i18n="dashCallerIdle">Standby</span></span>
+      </div>
+      <div class="caller-callsign-row">
+        <span class="caller-callsign mono" id="dash-caller-call">--</span>
+        <span class="caller-meta mono" id="dash-caller-meta"></span>
+      </div>
+    </div>
+    <div class="caller-history-wrap">
+      <div class="caller-history-label" data-i18n="dashCallerHistory">Recent Heard</div>
+      <div class="caller-history mono" id="dash-caller-history"><span class="hint">--</span></div>
+    </div>
   </section>)HTML";
     const CommMode active_mode = COMM_MODE_Get();
     const bool mode_nrl = (active_mode == COMM_MODE_NRL);

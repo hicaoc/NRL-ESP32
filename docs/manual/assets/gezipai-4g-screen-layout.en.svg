@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" font-family="'Segoe UI',system-ui,sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="880" height="420" rx="16" fill="url(#bg)"/>
+  <text x="440" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Gezipai 4G (gezipai_4g) Display, Buttons &amp; Hardware Overview</text>
+
+  <rect x="295" y="58" width="290" height="330" rx="22" fill="#334155" stroke="#64748b" stroke-width="2" filter="url(#shadow)"/>
+  <rect x="320" y="84" width="240" height="240" rx="8" fill="#020617" stroke="#475569" stroke-width="2"/>
+
+  <rect x="322" y="86" width="236" height="32" rx="4" fill="#0f172a"/>
+  <rect x="322" y="118" width="236" height="2" fill="#38bdf8"/>
+  <text x="328" y="107" fill="#22c55e" font-size="12" font-family="monospace" font-weight="700">-55dB 9</text>
+  <text x="392" y="107" fill="#22c55e" font-size="12" font-family="monospace" font-weight="700">4G -71dB</text>
+  <text x="478" y="107" fill="#cbd5e1" font-size="12" font-family="monospace">80%</text>
+  <text x="518" y="107" fill="#38bdf8" font-size="12" font-family="monospace">92%</text>
+
+  <text x="440" y="148" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">NRL STANDBY</text>
+  <text x="440" y="186" text-anchor="middle" fill="#f8fafc" font-size="28" font-family="monospace" font-weight="800">BG4XYZ-7</text>
+  <text x="440" y="210" text-anchor="middle" fill="#94a3b8" font-size="12">js.nrlptt.com · G.711</text>
+  <text x="440" y="246" text-anchor="middle" fill="#e2e8f0" font-size="24" font-family="monospace" font-weight="700">21:35:08</text>
+  <rect x="364" y="260" width="152" height="22" rx="11" fill="#14532d" stroke="#22c55e" stroke-width="1"/>
+  <text x="440" y="275" text-anchor="middle" fill="#86efac" font-size="11" font-weight="700">RX: BH4RPN-67</text>
+
+  <rect x="322" y="294" width="236" height="28" rx="4" fill="#0f172a"/>
+  <text x="330" y="313" fill="#7dd3fc" font-size="12" font-family="monospace">192.168.31.210</text>
+  <text x="498" y="313" fill="#94a3b8" font-size="12" font-family="monospace">18/12</text>
+
+  <circle cx="355" cy="356" r="6" fill="#38bdf8"/>
+  <text x="368" y="360" fill="#cbd5e1" font-size="11">NET LED (IO13)</text>
+  <rect x="470" y="346" width="66" height="20" rx="5" fill="#1e293b" stroke="#64748b"/>
+  <text x="503" y="360" text-anchor="middle" fill="#e2e8f0" font-size="10">USB-C</text>
+
+  <rect x="285" y="128" width="10" height="44" rx="3" fill="#ef4444"/>
+  <rect x="285" y="196" width="10" height="32" rx="3" fill="#38bdf8"/>
+  <rect x="285" y="242" width="10" height="32" rx="3" fill="#38bdf8"/>
+  <rect x="285" y="294" width="10" height="28" rx="3" fill="#f59e0b"/>
+  <rect x="585" y="132" width="12" height="30" rx="3" fill="#a855f7"/>
+  <rect x="585" y="208" width="12" height="58" rx="3" fill="#22c55e"/>
+
+  <g stroke-width="1.5" fill="none">
+    <path d="M285 150 L248 150" stroke="#ef4444"/>
+    <path d="M285 212 L248 212" stroke="#38bdf8"/>
+    <path d="M285 258 L248 258" stroke="#38bdf8"/>
+    <path d="M285 308 L248 308" stroke="#f59e0b"/>
+    <path d="M558 102 L622 86" stroke="#22c55e"/>
+    <path d="M597 147 L622 147" stroke="#a855f7"/>
+    <path d="M597 237 L622 237" stroke="#22c55e"/>
+    <path d="M558 308 L622 326" stroke="#7dd3fc"/>
+  </g>
+  <g font-size="11.5">
+    <rect x="20" y="124" width="228" height="50" rx="8" fill="#1e293b" stroke="#ef4444"/>
+    <text x="32" y="144" fill="#fca5a5" font-weight="700">PTT Key · GPIO2</text>
+    <text x="32" y="161" fill="#cbd5e1" font-size="10.5">Hold to TX (NRL/DMR/FMO) / Menu OK</text>
+
+    <rect x="20" y="188" width="228" height="44" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+    <text x="32" y="207" fill="#7dd3fc" font-weight="700">VOL + / Up · GPIO18</text>
+    <text x="32" y="223" fill="#cbd5e1" font-size="10.5">Volume up / Navigate menu up</text>
+
+    <rect x="20" y="240" width="228" height="44" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+    <text x="32" y="259" fill="#7dd3fc" font-weight="700">VOL - / Down · GPIO8</text>
+    <text x="32" y="275" fill="#cbd5e1" font-size="10.5">Volume down / Navigate menu down</text>
+
+    <rect x="20" y="292" width="228" height="52" rx="8" fill="#1e293b" stroke="#f59e0b"/>
+    <text x="32" y="312" fill="#fcd34d" font-weight="700">BOOT / Menu · GPIO0</text>
+    <text x="32" y="328" fill="#cbd5e1" font-size="10.5">Short press menu · Hold 5s reset Wi-Fi</text>
+
+    <rect x="622" y="60" width="238" height="54" rx="8" fill="#1e293b" stroke="#22c55e"/>
+    <text x="634" y="80" fill="#86efac" font-weight="700">Dual-Link Top Status Bar</text>
+    <text x="634" y="98" fill="#cbd5e1" font-size="10.5">Wi-Fi RSSI/Ch · 4G RSSI · Vol · Batt</text>
+
+    <rect x="622" y="124" width="238" height="54" rx="8" fill="#1e293b" stroke="#a855f7"/>
+    <text x="634" y="144" fill="#d8b4fe" font-weight="700">3.5mm Headphone · GPIO16</text>
+    <text x="634" y="162" fill="#cbd5e1" font-size="10.5">Auto-mutes speaker PA (GPIO46) on plug</text>
+
+    <rect x="622" y="190" width="238" height="86" rx="8" fill="#1e293b" stroke="#22c55e"/>
+    <text x="634" y="210" fill="#86efac" font-weight="700">Onboard ML307R 4G Cat.1 Modem</text>
+    <text x="634" y="228" fill="#cbd5e1" font-size="10.5">UART1: TX=IO1 · RX=IO42 · 921600bps</text>
+    <text x="634" y="244" fill="#cbd5e1" font-size="10.5">PWR=IO17 (Held High) · AT-Socket Engine</text>
+    <text x="634" y="260" fill="#cbd5e1" font-size="10.5">LTE Clock Sync + Keep-AP on 4G-Only</text>
+
+    <rect x="622" y="294" width="238" height="62" rx="8" fill="#1e293b" stroke="#7dd3fc"/>
+    <text x="634" y="314" fill="#7dd3fc" font-weight="700">Bottom Bar &amp; Internal Bus</text>
+    <text x="634" y="332" fill="#cbd5e1" font-size="10.5">Active IP (Wi-Fi or 4G) &amp; Dual-Core CPU%</text>
+    <text x="634" y="348" fill="#cbd5e1" font-size="10.5">I2C: SCL=47 SDA=38 (ES8311 + ES7210)</text>
+  </g>
+</svg>

@@ -46,7 +46,7 @@ const translations = {
         wifiPriorityDown: 'Down',
         wifiNoSaved: 'No saved WiFi networks.',
         cellular4gTitle: '4G Cellular (ML307R)',
-        cellular4gHint: 'Onboard 4G PPPoS link; works standalone or as WiFi failover.',
+        cellular4gHint: 'Onboard 4G AT-Socket link; works standalone or as WiFi failover.',
         cellular4gEnable: 'Enable 4G Modem',
         cellular4gPreferWifi: 'Prefer WiFi when both online',
         cellular4gKeepAp: 'Keep Config AP active when online via 4G only',
@@ -413,7 +413,7 @@ const translations = {
         wifiPriorityDown: '下移',
         wifiNoSaved: '尚未保存 WiFi 热点。',
         cellular4gTitle: '4G 蜂窝网络 (ML307R)',
-        cellular4gHint: '板载 4G PPPoS 联网，支持纯 4G 或 WiFi 断网自动切换。',
+        cellular4gHint: '板载 4G 移动网络（AT-Socket），支持纯 4G 或 WiFi 断网自动切换。',
         cellular4gEnable: '启用 4G 模组',
         cellular4gPreferWifi: 'WiFi 与 4G 同时在线时优先走 WiFi',
         cellular4gKeepAp: '仅 4G 在线时保留配置热点（方便手机访问 Web）',
@@ -756,6 +756,11 @@ Object.assign(translations.en, {
   configApShort: 'AP',
   stationIpShort: 'STA',
   dashUptime: 'Uptime',
+  dashCallerTitle: 'Current Caller',
+  dashCallerLive: 'Receiving',
+  dashCallerLast: 'Last Heard',
+  dashCallerIdle: 'Standby',
+  dashCallerHistory: 'Recent Heard',
   dashReboot: 'Reboot',
   dashRebootConfirm: 'Reboot the device now?',
   dashRebooting: 'Rebooting device, waiting to reconnect...',
@@ -888,6 +893,11 @@ Object.assign(translations.zh, {
   configApShort: '热点',
   stationIpShort: '联网',
   dashUptime: '已运行',
+  dashCallerTitle: '当前来话呼号',
+  dashCallerLive: '正在来话',
+  dashCallerLast: '最近来话',
+  dashCallerIdle: '守听中',
+  dashCallerHistory: '近期通联记录',
   dashReboot: '重启设备',
   dashRebootConfirm: '确定立即重启设备吗？',
   dashRebooting: '设备正在重启，等待重新上线...',
@@ -2054,6 +2064,17 @@ Object.assign(translations.zh, {
       if (pPtt) pPtt.hidden = !s.ptt_active;
       const pSql = document.getElementById('pill-sql');
       if (pSql) pSql.hidden = !s.sql_active;
+      const pRx = document.getElementById('pill-rx');
+      const pRxTxt = document.getElementById('pill-rx-text');
+      const rxInfo = s.rx || null;
+      if (pRx && pRxTxt) {
+        if (rxInfo && rxInfo.active && rxInfo.callsign) {
+          pRx.hidden = false;
+          pRxTxt.textContent = (rxInfo.source ? (rxInfo.source + ' · ') : 'RX · ') + rxInfo.callsign;
+        } else {
+          pRx.hidden = true;
+        }
+      }
       const pBatt = document.getElementById('pill-batt');
       if (pBatt) {
         if (s.has_battery && s.battery_mv > 0) {
@@ -2157,6 +2178,66 @@ Object.assign(translations.zh, {
       if (dPtt) dPtt.hidden = !s.ptt_active;
       const dSql = document.getElementById('dash-sql');
       if (dSql) dSql.hidden = !s.sql_active;
+
+      // Live caller / last heard panel
+      const cPanel = document.getElementById('dash-caller-panel');
+      if (cPanel) {
+        const rx = s.rx || {};
+        const isLive = !!rx.active;
+        const call = rx.callsign || '';
+        cPanel.classList.toggle('is-live', isLive);
+        setPillState(document.getElementById('dash-caller-pill'), isLive ? 'ok' : (call ? 'warn' : ''));
+        setTxt('dash-caller-state', isLive ? t('dashCallerLive') : (call ? t('dashCallerLast') : t('dashCallerIdle')));
+        setTxt('dash-caller-call', call || '--');
+        const metaParts = [];
+        if (rx.source) metaParts.push(rx.source);
+        if (rx.dmr_id) metaParts.push('ID ' + rx.dmr_id);
+        if (rx.tg_id) metaParts.push((rx.private_call ? 'PC ' : 'TG ') + rx.tg_id);
+        if (rx.slot) metaParts.push('TS' + rx.slot);
+        if (rx.codec) metaParts.push(rx.codec);
+        setTxt('dash-caller-meta', metaParts.join(' · '));
+
+        if (!window._nrlCallerHistory) window._nrlCallerHistory = [];
+        if (call && (isLive || window._nrlCallerHistory.length === 0)) {
+          const hist = window._nrlCallerHistory;
+          const nowStr = new Date().toTimeString().slice(0, 8);
+          const key = (rx.source || '') + '|' + call;
+          if (hist.length === 0 || hist[0].key !== key) {
+            hist.unshift({ key: key, call: call, src: rx.source || '', time: nowStr });
+            if (hist.length > 5) hist.length = 5;
+          } else if (isLive) {
+            hist[0].time = nowStr;
+          }
+        }
+        const hHost = document.getElementById('dash-caller-history');
+        if (hHost) {
+          const hist = window._nrlCallerHistory || [];
+          hHost.textContent = '';
+          if (hist.length === 0) {
+            const sp = document.createElement('span');
+            sp.className = 'hint';
+            sp.textContent = '--';
+            hHost.appendChild(sp);
+          } else {
+            hist.forEach((item) => {
+              const chip = document.createElement('span');
+              chip.className = 'caller-chip';
+              const strong = document.createElement('strong');
+              strong.textContent = item.call;
+              chip.appendChild(strong);
+              if (item.src) {
+                const s1 = document.createElement('small');
+                s1.textContent = item.src;
+                chip.appendChild(s1);
+              }
+              const s2 = document.createElement('small');
+              s2.textContent = item.time;
+              chip.appendChild(s2);
+              hHost.appendChild(chip);
+            });
+          }
+        }
+      }
 
       setPillState(document.getElementById('dash-wifi-pill'),
         s.sta_connected ? 'ok' : (s.wifi_enabled ? 'warn' : ''));
@@ -2747,8 +2828,8 @@ Object.assign(translations.zh, {
         addPoller(fetchAprsAndGps, 1500);
       }
 
-      // Status poller: fast on Dashboard & Wi-Fi, gentle elsewhere.
-      const statusInterval = (document.getElementById('dash-root') || document.getElementById('wifi-live-bar')) ? 3000 : 8000;
+      // Status poller: 1s on Dashboard for live caller display, 3s elsewhere.
+      const statusInterval = document.getElementById('dash-root') ? 1000 : 3000;
       addPoller(fetchApiStatus, statusInterval);
 
       const expert = document.getElementById('audio-expert-mode');

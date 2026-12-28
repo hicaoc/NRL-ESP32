@@ -4,7 +4,10 @@
 
 HTML 阅读版：[中文](README.html) / [English](README.en.html)
 
-当前固件版本：`0.8.59`
+- **完整图文使用与专家手册**：[docs/manual/README.md](docs/manual/README.md)（含 8 章分册与离线 HTML 版 [NRL-ESP32-Manual.html](docs/manual/NRL-ESP32-Manual.html)）
+- **第三方 Web 界面 HTTP/JSON API 文档**：[docs/web-api.md](docs/web-api.md)
+
+当前固件版本：`0.8.134`
 
 完整构建矩阵包含 `gezipai`、`gezipai_4g`、`bi4umd`、`bh4tdv`、`bh4tdv_2900w`、`bh4tdv_rf`、`s31_korvo`、`s31_function_coreboard` 和 `esp_mosaico`。其中 `gezipai_4g` 在保留格子派音频与屏幕功能的基础上增加 ML307R 硬件映射；`bi4umd` 保留其触摸屏和 TF 卡扩展，`bh4tdv_rf` 增加伴侣扩展板、SR-110U 射频、实体键及环境传感器；`esp_mosaico` 适配 ESP-Mosaico 的 480×480 QSPI AMOLED、BMI270/BMM150 传感器与 BQ27220 电量计。
 

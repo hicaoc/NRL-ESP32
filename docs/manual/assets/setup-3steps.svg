@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 310" width="880" height="310" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="880" height="310" rx="16" fill="#0f172a"/>
+  <text x="440" y="36" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">新手 5 分钟极速上手：首次手机配网 3 步曲（/setup）</text>
+
+  <!-- Step 1 -->
+  <rect x="28" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="62" cy="96" r="16" fill="#0284c7"/>
+  <text x="62" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">1</text>
+  <text x="88" y="101" fill="#7dd3fc" font-weight="700" font-size="14">连热点弹页面</text>
+  <text x="42" y="134" fill="#e2e8f0" font-size="12">手机连 Wi-Fi 热点：</text>
+  <rect x="42" y="144" width="162" height="28" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="123" y="162" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="12">NRL-xxxx</text>
+  <text x="42" y="194" fill="#cbd5e1" font-size="11.5">自动弹出精简配网页，</text>
+  <text x="42" y="212" fill="#cbd5e1" font-size="11.5">若未弹出请手动打开：</text>
+  <text x="42" y="232" fill="#fcd34d" font-family="monospace" font-size="11.5">http://192.168.4.1/setup</text>
+  <text x="42" y="260" fill="#94a3b8" font-size="10.5">※ 4G 板插卡即可直接通联</text>
+
+  <path d="M222 170 L246 170" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+  <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#38bdf8"/></marker></defs>
+
+  <!-- Step 2 -->
+  <rect x="250" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#a855f7" stroke-width="2"/>
+  <circle cx="284" cy="96" r="16" fill="#9333ea"/>
+  <text x="284" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">2</text>
+  <text x="310" y="101" fill="#d8b4fe" font-weight="700" font-size="14">选服务器设呼号</text>
+  <text x="264" y="132" fill="#94a3b8" font-size="11">① NRL 服务器与端口</text>
+  <rect x="264" y="140" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="272" y="157" fill="#e2e8f0" font-family="monospace" font-size="11">m.nrlptt.com : 60050</text>
+  <text x="264" y="186" fill="#94a3b8" font-size="11">② 本机呼号与 SSID</text>
+  <rect x="264" y="194" width="106" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="272" y="211" fill="#86efac" font-family="monospace" font-size="12">BG4XYZ</text>
+  <rect x="376" y="194" width="50" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="401" y="211" text-anchor="middle" fill="#86efac" font-family="monospace" font-size="12">1</text>
+  <text x="264" y="242" fill="#cbd5e1" font-size="11">点服务器框可直接浏览</text>
+  <text x="264" y="258" fill="#cbd5e1" font-size="11">全部节点，输入即筛选</text>
+
+  <path d="M444 170 L468 170" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <!-- Step 3 -->
+  <rect x="472" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+  <circle cx="506" cy="96" r="16" fill="#d97706"/>
+  <text x="506" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">3</text>
+  <text x="532" y="101" fill="#fcd34d" font-weight="700" font-size="14">选 Wi-Fi 并连接</text>
+  <text x="486" y="132" fill="#94a3b8" font-size="11">③ 扫描并下拉选择 2.4G Wi-Fi</text>
+  <rect x="486" y="140" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="494" y="157" fill="#e2e8f0" font-size="11">HomeWiFi (-52 dBm) ▾</text>
+  <rect x="486" y="174" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="494" y="191" fill="#94a3b8" font-size="11">•••••••• (Wi-Fi 密码)</text>
+  <rect x="486" y="212" width="162" height="30" rx="8" fill="#0284c7"/>
+  <text x="567" y="231" text-anchor="middle" fill="#fff" font-weight="700" font-size="12">保存并连接</text>
+  <text x="486" y="262" fill="#cbd5e1" font-size="10.5">支持最多保存 5 个热点自动切换</text>
+
+  <path d="M666 170 L690 170" stroke="#22c55e" stroke-width="2.5" marker-end="url(#arrG)"/>
+  <defs><marker id="arrG" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#22c55e"/></marker></defs>
+
+  <!-- Done -->
+  <rect x="694" y="64" width="158" height="214" rx="14" fill="#14532d" stroke="#22c55e" stroke-width="2"/>
+  <text x="773" y="106" text-anchor="middle" fill="#86efac" font-weight="800" font-size="16">✓ 通联就绪</text>
+  <text x="773" y="138" text-anchor="middle" fill="#f0fdf4" font-size="12">蓝灯常亮 / 屏幕出 IP</text>
+  <text x="773" y="164" text-anchor="middle" fill="#bbf7d0" font-size="12">按住 PTT 即可讲话</text>
+  <rect x="708" y="186" width="130" height="72" rx="8" fill="#052e16" stroke="#22c55e"/>
+  <text x="773" y="206" text-anchor="middle" fill="#86efac" font-size="11" font-weight="700">后续进阶管理</text>
+  <text x="773" y="224" text-anchor="middle" fill="#dcfce7" font-family="monospace" font-size="10.5">http://&lt;设备IP&gt;</text>
+  <text x="773" y="244" text-anchor="middle" fill="#bbf7d0" font-size="10.5">切 DMR / FMO / APRS</text>
+</svg>

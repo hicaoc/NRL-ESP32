@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NRL-ESP32 完整图文使用与专家手册 (v0.8.134)</title>
+<style>
+:root {
+  --bg: #f8fafc; --surface: #ffffff; --surface2: #f1f5f9;
+  --ink: #0f172a; --muted: #475569; --border: #e2e8f0;
+  --accent: #0284c7; --accent-soft: #e0f2fe;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1120; --surface: #111827; --surface2: #1e293b;
+    --ink: #f1f5f9; --muted: #94a3b8; --border: #273548;
+    --accent: #38bdf8; --accent-soft: rgba(56,189,248,.14);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif; background: var(--bg); color: var(--ink); line-height: 1.65; }
+.layout { display: flex; min-height: 100vh; }
+.toc { width: 274px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); padding: 18px 14px; }
+.toc h2 { margin: 0 0 10px 10px; font-size: 15px; color: var(--accent); }
+.lang-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; margin-bottom: 12px; border-radius: 8px; background: var(--surface2); font-size: 12.5px; }
+.lang-bar strong { color: var(--ink); }
+.lang-bar a { padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); text-decoration: none; font-weight: 600; }
+.toc > a { display: block; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 13.5px; margin-bottom: 3px; }
+.toc > a:hover { background: var(--accent-soft); color: var(--accent); }
+.main { flex: 1; max-width: 980px; margin: 0 auto; padding: 28px 34px 80px; min-width: 0; }
+.chapter { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 26px 30px; margin-bottom: 24px; }
+h1 { margin-top: 0; font-size: 24px; border-bottom: 2px solid var(--accent-soft); padding-bottom: 10px; }
+h2 { margin-top: 26px; font-size: 18px; color: var(--accent); }
+h3 { margin-top: 18px; font-size: 15.5px; }
+p, li { font-size: 14.5px; }
+a { color: var(--accent); }
+code { font-family: Consolas,ui-monospace,monospace; font-size: .9em; background: var(--surface2); padding: 2px 5px; border-radius: 4px; }
+pre.code-block { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; }
+pre.code-block code { background: none; padding: 0; color: inherit; }
+blockquote { margin: 14px 0; padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; font-size: 13.5px; }
+.tbl-wrap { overflow-x: auto; margin: 14px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+th { background: var(--surface2); font-weight: 700; }
+figure.svg-fig { margin: 18px 0; text-align: center; }
+figure.svg-fig svg { max-width: 100%; height: auto; border-radius: 12px; }
+figure.photo-fig { margin: 0; text-align: center; }
+figure.photo-fig img { max-width: 100%; max-height: 240px; border-radius: 10px; border: 1px solid var(--border); object-fit: cover; }
+figcaption { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 16px 0; }
+.mermaid-box { margin: 16px 0; border: 1px dashed var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface2); }
+.mermaid-tag { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+.mermaid-src { margin: 0; font-family: Consolas,monospace; font-size: 12px; white-space: pre-wrap; color: var(--ink); }
+hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+@media (max-width: 860px) {
+  .layout { flex-direction: column; }
+  .toc { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 4px; }
+  .toc h2, .lang-bar { width: 100%; }
+  .main { padding: 14px; }
+  .chapter { padding: 18px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc">
+    <h2>NRL-ESP32 手册目录</h2>
+    <div class="lang-bar"><strong>中文</strong><a href="NRL-ESP32-Manual.en.html">Switch to English</a></div>
+    <a href="#overview">总纲与快速导航</a><a href="#ch01">第 1 章：硬件选型与引脚</a><a href="#ch02">第 2 章：刷机与 OTA</a><a href="#ch03">第 3 章：配网、多 Wi-Fi 与 4G</a><a href="#ch04">第 4 章：NRL / DMR / FMO 三模式</a><a href="#ch05">第 5 章：音频调校与电台接线</a><a href="#ch06">第 6 章：APRS / 信令 / 媒体 / ESP-NOW</a><a href="#ch07">第 7 章：带屏操作与 AT 指令</a><a href="#ch08">第 8 章：排障指南与二次开发</a><a href="#api">附录：第三方 Web API 参考</a>
+  </nav>
+  <main class="main">
+    <section class="chapter" id="overview"><h1>NRL-ESP32 完整使用与专家指南（规划总纲 + 图文手册）</h1>
+<blockquote><strong>Language / 语言</strong>：<strong>中文</strong> | <a href="NRL-ESP32-Manual.en.html">English</a><br><strong>设计原则：双轨制分层阅读</strong><br>- <strong>新手轨道（快速上手）</strong>：5 分钟完成刷机 → 手机配网 → 设呼号 → 按下 PTT 通联，零术语负担。<br>- <strong>专家轨道（深度原理与排障）</strong>：直击音频增益分级、ES8311/ES7210 寄存器、VOX/AEC 声学回环、4G AT-Socket 路由、DMR 声码器与 BrandMeister 协议、APRS iGate 转发防环路、内存/DMA 架构与串口 AT 自动化。</blockquote>
+<hr>
+<h2>一、文档体系规划（全套 8 章蓝图）</h2>
+<div class="tbl-wrap"><table><thead><tr><th>章节</th><th>文件链接</th><th>新手内容（必读）</th><th>专家内容（深度）</th><th>配套图解</th></tr></thead><tbody><tr><td><strong>第 1 章</strong></td><td><a href="#ch01">01-hardware-selection.md</a></td><td>9 款板卡选型对比、开箱配件、按键与指示灯含义</td><td>ESP32-S3 vs S31 硬件资源差异、GPIO 冲突表、耳机检测电路</td><td>实物图 + <a href="assets/gezipai-4g-screen-layout.svg">格子派 4G 屏幕/引脚图</a></td></tr><tr><td><strong>第 2 章</strong></td><td><a href="#ch02">02-flashing-and-ota.md</a></td><td>浏览器一键 Web 刷机（<code>ota.nrlptt.com</code>）、OTA 在线升级</td><td><code>esptool</code> 命令行烧录、原生 ESP-IDF 编译、三种重置与救砖</td><td>刷机参数与重置矩阵</td></tr><tr><td><strong>第 3 章</strong></td><td><a href="#ch03">03-quick-setup-network.md</a></td><td>手机连热点 3 步首次配网、多 Wi-Fi 自动切换、4G 插卡即用</td><td>Captive DNS、静态 IP、4G AT-Socket 路由状态机、AP 保活</td><td><a href="assets/setup-3steps.svg">3 步手机配网图</a> + 状态机</td></tr><tr><td><strong>第 4 章</strong></td><td><a href="#ch04">04-comm-modes.md</a></td><td><strong>NRL / DMR / FMO 三模式切换</strong>与独立呼号、网页实时来话呼号</td><td>NRL UDP、DMR Homebrew + <code>xombe</code> + RadioID 呼号库、FMO 证书</td><td>三模式协议对比表</td></tr><tr><td><strong>第 5 章</strong></td><td><a href="#ch05">05-audio-and-rf-wiring.md</a></td><td>实时电平表调音、VOX 上手、2900W 离线环回自检</td><td>ES8311/ES7210 增益分级、AEC/NSNET2、3188/2900W 极性与隔离</td><td><a href="assets/audio-dsp-pipeline.svg">音频 DSP 链路图</a> + <a href="assets/radio-wiring-guide.svg">电台接线图</a></td></tr><tr><td><strong>第 6 章</strong></td><td><a href="#ch06">06-aprs-signaling-media.md</a></td><td>开启 APRS 上报、信令解码、听网台/保姆、ESP-NOW 直通</td><td>APRS 6 向网关防环路、RF AFSK + VOX 发射、AudioFocus 机制</td><td>APRS 6 向拓扑图</td></tr><tr><td><strong>第 7 章</strong></td><td><a href="#ch07">07-screen-and-at-console.md</a></td><td>带屏板卡界面元素解读、四键盲操菜单与 DMR 快速切组</td><td>全量串口 AT 与远程 NRL AT 速查、安全隔离策略</td><td>屏幕与按键速查表</td></tr><tr><td><strong>第 8 章</strong></td><td><a href="#ch08">08-troubleshooting-api.md</a></td><td>30 秒排障决策树、高频 12 问速查</td><td>内存/DMA 调优、防串口复位、第三方 Web 二次开发（<a href="#api">web-api.md</a>）</td><td>排障决策树流程图</td></tr></tbody></table></div>
+<blockquote>离线单文件图文阅读版：<a href="NRL-ESP32-Manual.html">NRL-ESP32-Manual.html</a>（由 <code>python scripts/render_manual_html.py</code> 自动生成，含全部内嵌 SVG 图解与 API 参考）。</blockquote>
+<hr>
+<h2>二、快速入门实战（新手 5 分钟通联）</h2>
+<h3>2.1 全系列支持板卡速览</h3>
+<div class="tbl-wrap"><table><thead><tr><th>板卡名（<code>board</code>）</th><th>主控</th><th>屏幕</th><th>音频 Codec</th><th>特色硬件</th><th>典型用途</th></tr></thead><tbody><tr><td><code>gezipai</code></td><td>ESP32-S3</td><td>240×240 SPI</td><td>ES8311 + ES7210</td><td>便携电池 + 4 键</td><td>便携 Wi-Fi 手咪/通联机</td></tr><tr><td><code>gezipai_4g</code></td><td>ESP32-S3-AI-2E</td><td>240×240 SPI</td><td>ES8311 + ES7210</td><td><strong>板载 ML307R 4G</strong> + 耳机检测</td><td>户外无 Wi-Fi 4G 全网通便携机</td></tr><tr><td><code>bi4umd</code></td><td>ESP32-S3</td><td>240×240 SPI</td><td>ES8311</td><td>GPS + 扩展外设</td><td>便携/车载多模终端</td></tr><tr><td><code>bh4tdv_rf</code></td><td>ESP32-S3</td><td>240×240 SPI</td><td>ES8311</td><td><strong>内置 SR-110U 射频模块</strong> + 温湿度/罗盘</td><td>射频中继/手持一体化网关</td></tr><tr><td><code>bh4tdv</code></td><td>ESP32-S3</td><td>无屏</td><td>ES8311</td><td>紧凑盒子形态</td><td>固定节点 / 外接电台网关</td></tr><tr><td><code>bh4tdv_2900w</code></td><td>ESP32-S3</td><td>无屏</td><td>ES8311</td><td>2900W 专用接口 + 离线 Loop 自检</td><td>车台/基地台网关</td></tr><tr><td><code>s31_korvo</code></td><td>ESP32-S31</td><td>SPI LCD</td><td>ES8311 + ES7210</td><td>新一代 S31 平台</td><td>桌面交互式终端</td></tr><tr><td><code>s31_function_coreboard</code></td><td>ESP32-S31</td><td>无屏</td><td>ES8311</td><td>S31 核心底板</td><td>嵌入式评估/定制网关</td></tr><tr><td><code>esp_mosaico</code></td><td>ESP32-S31</td><td>AMOLED 触屏</td><td>ES8311 + ES7210</td><td>触控屏 + 多传感器</td><td>旗舰触屏多模对讲机</td></tr></tbody></table></div>
+<h3>2.2 首次刷机与 3 步手机配网流程</h3>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid 架构/流程图</div><pre class="mermaid-src">flowchart TD
+    A[&quot;1. 上电或浏览器访问 ota.nrlptt.com 刷入固件&quot;] --&gt; B[&quot;2. 手机连接设备热点 NRL-xxxx&quot;]
+    B --&gt; C{&quot;是否自动弹出配网向导?&quot;}
+    C -- &quot;是&quot; --&gt; D[&quot;进入 3 步精简配网页 /setup&quot;]
+    C -- &quot;否&quot; --&gt; E[&quot;浏览器手动输入 http://192.168.4.1/setup&quot;] --&gt; D
+    D --&gt; F[&quot;第 1 步: 选择 NRL 服务器与端口 (默认 m.nrlptt.com:60050)&quot;]
+    F --&gt; G[&quot;第 2 步: 填写业余呼号与 SSID (如 BG4XYZ / 1)&quot;]
+    G --&gt; H[&quot;第 3 步: 下拉选择 Wi-Fi 热点并输入密码 → 保存并连接&quot;]
+    H --&gt; I{&quot;Wi-Fi 连接成功?&quot;}
+    I -- &quot;成功&quot; --&gt; J[&quot;显示局域网 IP, 按 PTT 即可开始通联!&quot;]
+    I -- &quot;户外无 Wi-Fi (4G 板)&quot; --&gt; K[&quot;插入 Nano-SIM, 等待顶部栏出现 4G -xxdB 即可通联&quot;]</pre></div>
+<blockquote><strong>新手提示</strong>：<br>- 忘记密码或更换环境连不上时，开机后<strong>长按 <code>BOOT</code> 键 5 秒</strong>即可清除 Wi-Fi 回到热点配网模式；或在 Web 概览页点击<strong>恢复出厂设置</strong>。<br>- <code>gezipai_4g</code> 手机插卡即用（无需配网即可通过 4G 联网），且默认开启<strong>纯 4G 时保留管理热点</strong>，手机随时可连热点改呼号、换服务器或切 DMR 组。</blockquote>
+<hr>
+<h2>三、系统核心架构与信号流（高手必读）</h2>
+<h3>3.1 系统总架构（三主模式互斥 + 独立扩展模块）</h3>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid 架构/流程图</div><pre class="mermaid-src">flowchart LR
+    subgraph Input[&quot;音频与控制输入&quot;]
+        MIC[&quot;麦克风 / 电台 RX&lt;br/&gt;ES7210 / ES8311 ADC&quot;]
+        PTT[&quot;实体 PTT (IO2) / SQL / VOX / 网页 PTT&quot;]
+    end
+
+    subgraph DSP[&quot;实时音频 DSP (Core 1)&quot;]
+        HPF[&quot;200Hz HPF&quot;] --&gt; AEC[&quot;esp-sr AEC + NSNET2 AI降噪&quot;] --&gt; GAIN[&quot;PCM Gain / VOX 状态机&quot;]
+    end
+
+    subgraph Modes[&quot;主通联模式 (三选一互斥)&quot;]
+        NRL[&quot;NRL 模式&lt;br/&gt;G.711 / Opus UDP:60050&quot;]
+        DMR[&quot;DMR 模式&lt;br/&gt;xombe AMBE + Homebrew UDP&quot;]
+        FMO[&quot;FMO-V4 模式&lt;br/&gt;MQTT/TLS + Opus&quot;]
+    end
+
+    subgraph Ext[&quot;可选扩展模块 (默认关闭按需开启)&quot;]
+        APRS[&quot;APRS / AFSK / iGate&quot;]
+        SIG[&quot;CW / MDC1200 / DTMF / CTCSS&quot;]
+        NOW[&quot;ESP-NOW 无网直通&quot;]
+    end
+
+    subgraph Net[&quot;多路网络承载&quot;]
+        WIFI[&quot;Wi-Fi STA (lwIP)&quot;]
+        CELL[&quot;ML307R 4G (921600bps AT-Socket)&quot;]
+    end
+
+    MIC --&gt; DSP
+    PTT --&gt; Modes
+    DSP --&gt; Modes
+    DSP --&gt; Ext
+    Modes --&gt; Net
+    APRS --&gt; Net
+    Modes --&gt; SPK[&quot;ES8311 DAC → 功放/耳机 (GPIO16 自动切换)&quot;]</pre></div>
+<h3>3.2 为什么这样设计？（解决专家常见困惑）</h3>
+<ol>
+<li><strong>为什么 NRL / DMR / FMO 设计为三选一互斥且各配独立呼号？</strong></li>
+</ol>
+<ul>
+<li><strong>内存与算力确定性</strong>：FMO（TLS/MQTT + Opus）约占 44 KB 内部任务栈，<code>xombe</code> AMBE 编解码与 <code>esp-sr</code> AFE 需稳定实时算力。互斥切换保证运行任一模式时内部 DRAM 富余 ≥ 45 KB，避免碎片化导致 OOM 或语音卡顿。</li>
+<li><strong>业余法规与习惯匹配</strong>：NRL 使用 <code>呼号-SSID</code>，DMR 使用 <code>呼号 + 7位 DMR ID + ESSID</code>，FMO 绑定 <code>身份证书呼号</code>，三者独立存储互不干扰。</li>
+</ul>
+<ol>
+<li><strong>为什么 <code>gezipai_4g</code> 采用原生 AT-Socket 而不是 PPPoS？</strong></li>
+</ol>
+<ul>
+<li>实测板载 <code>ML307R-DL-MBRH0S01</code> 固件未开放串口 PPP 拨号（<code>ATD*99#</code> 返回 <code>ERROR</code>），但其内置 TCP/UDP 协议栈（<code>AT+MIPCALL</code>/<code>AT+MIPOPEN</code>/<code>AT+MIPSEND</code>/<code>+MIPURC</code>）在 <strong>921600 bps HEX 帧模式</strong>下吞吐达 ~45 KB/s（NRL 语音仅需 10 KB/s、DMR 仅需 1 KB/s），且省去 lwIP PPP 约 34 KB Flash 与 RAM，同时支持 <code>+CCLK</code> 4G 基站自动授时。</li>
+<li><strong>路由切换逻辑</strong>：<code>prefer_wifi = 1</code> 时 Wi-Fi 断线自动无缝切到 4G，Wi-Fi 恢复后自动切回；设为 <code>0</code> 时强制走 4G（此时局域网 Wi-Fi 仍可用于访问 Web 管理后台，互不冲突）。</li>
+</ul>
+<ol>
+<li><strong>音频啸叫、底噪大、声音闷或 VOX 误触发怎么精准调校？（增益分级法则）</strong></li>
+</ol>
+<pre class="code-block"><code>   拾音头/电台输入 → [1] 硬件 PGA (ES8311 REG14 / ES7210) → [2] ADC 音量 (mic_volume)
+                  → [3] 软件 PCM 增益 (mic_pcm_gain) → [4] 200Hz HPF + AI 降噪 / AEC → 编码发送</code></pre>
+<ul>
+<li><strong>专家黄金口诀</strong>：先调硬件级（避免削波失真），再调软件 <code>mic_pcm_gain</code>（目标正常说话时 Web 电平表峰值落在 <strong><code>-12 dB ~ -6 dB</code></strong>），最后开启 <code>HPF</code> 滤除低频风噪/电源哼声。</li>
+<li><strong>VOX 滞回防抖</strong>：<code>vox_open_db</code>（开启阈值，如 <code>-32 dB</code>）应比环境底噪高 <code>8~12 dB</code>，<code>vox_close_db</code>（关闭阈值，如 <code>-40 dB</code>）比开启低 <code>6~8 dB</code>，配合 <code>vox_hang_ms</code>（如 <code>600 ms</code>）防止字间断续。</li>
+<li><strong>外接电台尾音抑制</strong>：若中继/对讲机松手有静噪尾音，开启 <code>tail_suppress_ms</code>（推荐 <code>150~300 ms</code>），避免回传尾音触发死循环。</li>
+</ul>
+<ol>
+<li><strong>APRS 射频转发（AFSK）与 VOX 共存要点</strong></li>
+</ol>
+<ul>
+<li>发送 APRS 信标/消息时支持分别投递到 <strong>APRS-IS 网络</strong>、<strong>NRL 网络语音通路</strong> 和 <strong>扬声器射频通路（AFSK）</strong>；射频发射会自动拉高 PTT（或通过带前导静音/音调的音频触发电台 VOX）。</li>
+<li>使用 6 向网关转发（RF ↔ IS ↔ NRL）时，建议只开实际需要的单向或双边路径，并确保 <code>RF Receive</code> 与 <code>RF Transmit</code> 电平合理，防止同一包反复环回。</li>
+</ul>
+<ol>
+<li><strong>DMR 常见问题专家速查</strong></li>
+</ol>
+<ul>
+<li><strong>连不上 BrandMeister（<code>AUTH_FAIL</code>）</strong>：必须在 BrandMeister SelfCare 设置 <strong>Hotspot Security Password</strong>，并在 Web <code>/dmr</code> 对应服务器条目中保存该密码（不同服务器独立保存密码，切换无需重输）。</li>
+<li><strong>呼号只显示数字 ID 不显示呼号</strong>：前往 Web <code>/dmr</code> 点击更新 <strong>RadioID 呼号库</strong>（推荐中国区 <code>460xxxx</code> 体积小、更新快，毫秒级离线检索并自动缓存到 Flash）。</li>
+<li><strong>带屏板卡快速切组</strong>：通过实体按键菜单可直接切换内置及自定义的常用 TG（如 <code>TG91</code>、<code>46001</code>、<code>46025</code>、<code>4601</code>）。</li>
+</ul>
+<hr>
+<h2>四、带屏操作与串口 AT 速查</h2>
+<h3>4.1 格子派 / 格子派 4G 按键映射</h3>
+<div class="tbl-wrap"><table><thead><tr><th>按键</th><th>引脚 (<code>gezipai_4g</code>)</th><th>短按 / 长按功能</th></tr></thead><tbody><tr><td><strong>PTT</strong></td><td><code>GPIO2</code></td><td>按住发射（NRL / DMR / FMO 跟随当前模式）；菜单中确认</td></tr><tr><td><strong>音量 +</strong></td><td><code>GPIO18</code></td><td>增大音量；菜单中上移</td></tr><tr><td><strong>音量 -</strong></td><td><code>GPIO8</code></td><td>减小音量；菜单中下移</td></tr><tr><td><strong>BOOT</strong></td><td><code>GPIO0</code></td><td>打开/退出菜单；开机后长按 5 秒重置 Wi-Fi</td></tr></tbody></table></div>
+<h3>4.2 高频串口 AT 指令速查（115200 8N1）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>指令</th><th>作用</th></tr></thead><tbody><tr><td><code>AT</code></td><td>列出所有支持的 AT 指令</td></tr><tr><td><code>AT+READ=123</code></td><td>导出当前全部配置摘要</td></tr><tr><td><code>AT+WIFI_SSID=xxx</code> / <code>AT+WIFI_PASS=yyy</code></td><td>串口直接配置 Wi-Fi</td></tr><tr><td><code>AT+4G=?</code> / <code>AT+4G=RECONNECT</code></td><td>查询 4G 详细状态（IP/CSQ/运营商/IMEI/ICCID）或立即重拨</td></tr><tr><td>`AT+4G_EN=1\</td><td>0<code> / </code>AT+4G_PREFER_WIFI=1\</td><td>0<code> / </code>AT+4G_APN=ctnet\</td><td>AUTO`</td><td>4G 开关、路由优先级与 APN 设置</td></tr><tr><td><code>AT+4G_AT=&lt;模组AT&gt;</code></td><td>仅本地串口：向板载 ML307R 透传原始诊断指令</td></tr><tr><td><code>AT+DMR_TG=46001</code> / <code>AT+DMR_SLOT=2</code></td><td>快速切换 DMR 通话组与时隙</td></tr><tr><td><code>AT+REBOOT=1</code> / <code>AT+FACTORY_RESET=1</code></td><td>软重启 / 恢复出厂设置（恢复出厂仅限本地串口）</td></tr></tbody></table></div>
+<hr>
+<h2>五、常见问题快速排障（FAQ）</h2>
+<div class="tbl-wrap"><table><thead><tr><th>现象</th><th>新手排查</th><th>专家深查</th></tr></thead><tbody><tr><td><strong>连上热点后没自动弹配网页</strong></td><td>手动浏览器打开 <code>http://192.168.4.1/setup</code>（勿用 <code>https://</code>）</td><td>关闭手机蜂窝数据自动切换，确认 Captive DNS 端口 53 未被代理拦截</td></tr><tr><td><strong>配置新 Wi-Fi 后蓝灯仍快闪</strong></td><td>检查 2.4 GHz 频段（ESP32 不支持 5 GHz）与密码</td><td>串口看 <code>WiFi:</code> 日志 <code>last_reason</code>（15=密码错，201=未找到 SSID）</td></tr><tr><td><strong>4G 顶部显示 <code>4G SIM?</code></strong></td><td>确认断电插卡、金属触点方向正确、卡未欠费/未锁 PIN</td><td>串口 <code>AT+4G_AT=AT+CPIN?</code> 与 <code>AT+4G_AT=AT+CSQ</code> 排查 SIM 与天线</td></tr><tr><td><strong>插入 3.5mm 耳机仍外放</strong></td><td>仅 <code>gezipai_4g</code> 支持硬件插入检测，确认插头完全插到底</td><td>串口查看 <code>IO: earphone inserted -&gt; speaker PA muted</code> 日志（检测脚 <code>GPIO16</code> 低有效）</td></tr><tr><td><strong>语音通联有明显回声</strong></td><td>降低喇叭音量或拉开麦克风距离</td><td>在 <code>/audio</code> 开启 <strong>AEC 回声消除</strong> 并选择正确的参考源</td></tr><tr><td><strong>第三方 Web 界面拉取数据报 CORS</strong></td><td>升级设备至 <code>v0.8.133+</code></td><td>确认请求使用 <code>GET</code> 或 <code>POST application/x-www-form-urlencoded</code>，详见 <a href="#api">web-api.md</a></td></tr></tbody></table></div>
+<hr>
+<h2>六、后续图文扩充建议清单</h2>
+<p>如需继续完善本套文档为可对外发布的正式图文手册（含 HTML/PDF 导出），建议按以下优先级补齐配图与分章：</p>
+<ol>
+<li><strong>实物与界面截图（建议优先）</strong>：配网 3 步手机截图、概览页（含实时来话呼号 + 3 模式切换）截图、格子派 4G 屏幕（Wi-Fi + 4G 并排状态栏）实拍图。</li>
+<li><strong>接线矢量图（SVG）</strong>：<code>bh4tdv_2900w</code> / 通用 K 头电台 PTT+SQL+音频接线图、电池与耳机检测原理简图。</li>
+<li><strong>分章展开</strong>：按第一章规划逐一拆分为 <code>docs/manual/01-*.md</code> ~ <code>08-*.md</code>，并复用 <code>scripts/render_readme_html.py</code> 一键渲染离线单文件 HTML 手册。</li>
+</ol></section><section class="chapter" id="ch01"><h1>第 1 章：硬件选型、开箱认识与引脚总览</h1>
+<hr>
+<h2>1. 新手选型：我该选哪块板？</h2>
+<p>NRL-ESP32 一套固件覆盖 <strong>9 款硬件板卡</strong>（6 款 ESP32-S3 + 3 款 ESP32-S31），按使用场景快速定位：</p>
+<div class="tbl-wrap"><table><thead><tr><th>使用需求</th><th>推荐板卡</th><th>核心理由</th></tr></thead><tbody><tr><td>便携兜里揣、出门连手机热点/Wi-Fi 通联</td><td><strong><code>gezipai</code></strong>（格子派）</td><td>自带 240×240 彩屏、电池、双麦/喇叭与 4 个实体按键</td></tr><tr><td>户外彻底脱离 Wi-Fi，插手机卡即用</td><td><strong><code>gezipai_4g</code></strong>（格子派 4G）</td><td>板载 ML307R 4G Cat.1 全网通 + 3.5mm 耳机插入自动静音外放</td></tr><tr><td>想要手持机自带模拟 UHF 射频 + 网络网关</td><td><strong><code>bh4tdv_rf</code></strong></td><td>BI4UMD 主板 + 伴侣扩展板 + 内置 SR-110U 射频模块 + 传感器</td></tr><tr><td>家里固定接 Moto 3188 车台做互联中继</td><td><strong><code>bh4tdv</code></strong></td><td>专用 3188 接口、三位频道拨码（0-7）、SCI 串口</td></tr><tr><td>同时接两部电台 + 离线按键环回自检</td><td><strong><code>bh4tdv_2900w</code></strong></td><td>双路 PTT/SQL、独立极性可调、无需联网即可按键测试音频环回</td></tr><tr><td>桌面大屏触控、听网台/蓝牙耳机/AI 语音</td><td><strong><code>s31_korvo</code></strong> / <strong><code>esp_mosaico</code></strong></td><td>ESP32-S31 平台，支持 800×480 RGB 或 480×480 QSPI AMOLED 触屏</td></tr><tr><td>机房有线千兆网口稳如磐石</td><td><strong><code>s31_function_coreboard</code></strong></td><td>ESP32-S31 + YT8531 千兆以太网（Wi-Fi 自动作备用）</td></tr></tbody></table></div>
+<h3>典型板卡实物一览</h3>
+<div class="photo-grid"><figure class="photo-fig"><img src="../gezipai.jpg" alt="格子派 ESP32-S3 终端" loading="lazy"><figcaption>格子派 ESP32-S3 终端</figcaption></figure><figure class="photo-fig"><img src="../NRL3188.jpg" alt="BH4TDV NRL-3188 控制板" loading="lazy"><figcaption>BH4TDV NRL-3188 控制板</figcaption></figure><figure class="photo-fig"><img src="../main2.jpg" alt="ESP32-S31 Korvo 触控终端" loading="lazy"><figcaption>ESP32-S31 Korvo 触控终端</figcaption></figure></div>
+<div class="photo-grid"><figure class="photo-fig"><img src="../ESP32-S31-Korvo-1.png" alt="ESP32-S31-Korvo-1" loading="lazy"><figcaption>ESP32-S31-Korvo-1</figcaption></figure><figure class="photo-fig"><img src="../ESP32-S31-Function-CoreBoard-1.png" alt="ESP32-S31-Function-CoreBoard-1" loading="lazy"><figcaption>ESP32-S31-Function-CoreBoard-1</figcaption></figure></div>
+<hr>
+<h2>2. 格子派 4G 屏幕与按键接口图解</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="880" height="420" rx="16" fill="url(#bg)"/>
+  <text x="440" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">格子派 4G（gezipai_4g）屏幕布局、按键与硬件接口图解</text>
+
+  <!-- Device Body -->
+  <rect x="295" y="58" width="290" height="330" rx="22" fill="#334155" stroke="#64748b" stroke-width="2" filter="url(#shadow)"/>
+  <!-- Screen Bezel -->
+  <rect x="320" y="84" width="240" height="240" rx="8" fill="#020617" stroke="#475569" stroke-width="2"/>
+
+  <!-- Top Status Bar (34px) -->
+  <rect x="322" y="86" width="236" height="32" rx="4" fill="#0f172a"/>
+  <rect x="322" y="118" width="236" height="2" fill="#38bdf8"/>
+  <text x="328" y="107" fill="#22c55e" font-size="12" font-family="monospace" font-weight="700">-55dB 9</text>
+  <text x="392" y="107" fill="#22c55e" font-size="12" font-family="monospace" font-weight="700">4G -71dB</text>
+  <text x="478" y="107" fill="#cbd5e1" font-size="12" font-family="monospace">80%</text>
+  <text x="518" y="107" fill="#38bdf8" font-size="12" font-family="monospace">92%</text>
+
+  <!-- Center Area -->
+  <text x="440" y="148" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">NRL STANDBY</text>
+  <text x="440" y="186" text-anchor="middle" fill="#f8fafc" font-size="28" font-family="monospace" font-weight="800">BG4XYZ-7</text>
+  <text x="440" y="210" text-anchor="middle" fill="#94a3b8" font-size="12">js.nrlptt.com · G.711</text>
+  <text x="440" y="246" text-anchor="middle" fill="#e2e8f0" font-size="24" font-family="monospace" font-weight="700">21:35:08</text>
+  <rect x="364" y="260" width="152" height="22" rx="11" fill="#14532d" stroke="#22c55e" stroke-width="1"/>
+  <text x="440" y="275" text-anchor="middle" fill="#86efac" font-size="11" font-weight="700">RX: BH4RPN-67</text>
+
+  <!-- Bottom Bar -->
+  <rect x="322" y="294" width="236" height="28" rx="4" fill="#0f172a"/>
+  <text x="330" y="313" fill="#7dd3fc" font-size="12" font-family="monospace">192.168.31.210</text>
+  <text x="498" y="313" fill="#94a3b8" font-size="12" font-family="monospace">18/12</text>
+
+  <!-- Bottom hardware legend inside bezel -->
+  <circle cx="355" cy="356" r="6" fill="#38bdf8"/>
+  <text x="368" y="360" fill="#cbd5e1" font-size="11">NET LED (IO13)</text>
+  <rect x="470" y="346" width="66" height="20" rx="5" fill="#1e293b" stroke="#64748b"/>
+  <text x="503" y="360" text-anchor="middle" fill="#e2e8f0" font-size="10">USB-C</text>
+
+  <!-- Left Side Buttons -->
+  <rect x="285" y="128" width="10" height="44" rx="3" fill="#ef4444"/>
+  <rect x="285" y="196" width="10" height="32" rx="3" fill="#38bdf8"/>
+  <rect x="285" y="242" width="10" height="32" rx="3" fill="#38bdf8"/>
+  <rect x="285" y="294" width="10" height="28" rx="3" fill="#f59e0b"/>
+
+  <!-- Right Side Peripherals -->
+  <rect x="585" y="132" width="12" height="30" rx="3" fill="#a855f7"/>
+  <rect x="585" y="208" width="12" height="58" rx="3" fill="#22c55e"/>
+
+  <!-- Left Callouts -->
+  <g stroke-width="1.5" fill="none">
+    <path d="M285 150 L248 150" stroke="#ef4444"/>
+    <path d="M285 212 L248 212" stroke="#38bdf8"/>
+    <path d="M285 258 L248 258" stroke="#38bdf8"/>
+    <path d="M285 308 L248 308" stroke="#f59e0b"/>
+  </g>
+  <g font-size="12">
+    <rect x="24" y="124" width="224" height="50" rx="8" fill="#1e293b" stroke="#ef4444"/>
+    <text x="36" y="144" fill="#fca5a5" font-weight="700">PTT 发射键 · GPIO2</text>
+    <text x="36" y="162" fill="#cbd5e1" font-size="11">按住发射（跟随 NRL/DMR/FMO）/ 菜单确认</text>
+
+    <rect x="24" y="188" width="224" height="44" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+    <text x="36" y="207" fill="#7dd3fc" font-weight="700">音量 + / 上移 · GPIO18</text>
+    <text x="36" y="223" fill="#cbd5e1" font-size="11">主界面调大音量 / 菜单向上选择</text>
+
+    <rect x="24" y="240" width="224" height="44" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+    <text x="36" y="259" fill="#7dd3fc" font-weight="700">音量 - / 下移 · GPIO8</text>
+    <text x="36" y="275" fill="#cbd5e1" font-size="11">主界面调小音量 / 菜单向下选择</text>
+
+    <rect x="24" y="292" width="224" height="52" rx="8" fill="#1e293b" stroke="#f59e0b"/>
+    <text x="36" y="312" fill="#fcd34d" font-weight="700">BOOT / 菜单键 · GPIO0</text>
+    <text x="36" y="328" fill="#cbd5e1" font-size="11">短按开闭菜单；开机长按 5 秒清 Wi-Fi</text>
+  </g>
+
+  <!-- Right Callouts -->
+  <g stroke-width="1.5" fill="none">
+    <path d="M558 102 L622 86" stroke="#22c55e"/>
+    <path d="M597 147 L622 147" stroke="#a855f7"/>
+    <path d="M597 237 L622 237" stroke="#22c55e"/>
+    <path d="M558 308 L622 326" stroke="#7dd3fc"/>
+  </g>
+  <g font-size="12">
+    <rect x="622" y="60" width="236" height="54" rx="8" fill="#1e293b" stroke="#22c55e"/>
+    <text x="634" y="80" fill="#86efac" font-weight="700">顶部双网并排状态栏</text>
+    <text x="634" y="98" fill="#cbd5e1" font-size="11">左 Wi-Fi 信号/信道 · 中 4G 信号 · 右 音量/电量</text>
+
+    <rect x="622" y="124" width="236" height="54" rx="8" fill="#1e293b" stroke="#a855f7"/>
+    <text x="634" y="144" fill="#d8b4fe" font-weight="700">3.5mm 耳机口 · GPIO16 检测</text>
+    <text x="634" y="162" fill="#cbd5e1" font-size="11">插入自动拉低 GPIO46 静音外放喇叭</text>
+
+    <rect x="622" y="190" width="236" height="86" rx="8" fill="#1e293b" stroke="#22c55e"/>
+    <text x="634" y="210" fill="#86efac" font-weight="700">板载 ML307R 4G Cat.1 模组</text>
+    <text x="634" y="228" fill="#cbd5e1" font-size="11">UART1: TX=IO1 · RX=IO42 · 921600bps</text>
+    <text x="634" y="244" fill="#cbd5e1" font-size="11">PWR=IO17(常高上电) · AT-Socket 并发</text>
+    <text x="634" y="260" fill="#cbd5e1" font-size="11">支持 LTE 自动授时 + 纯 4G 保留管理热点</text>
+
+    <rect x="622" y="294" width="236" height="62" rx="8" fill="#1e293b" stroke="#7dd3fc"/>
+    <text x="634" y="314" fill="#7dd3fc" font-weight="700">底部信息栏 + 内部总线</text>
+    <text x="634" y="332" fill="#cbd5e1" font-size="11">显示活跃 IP（Wi-Fi 或 4G）与双核 CPU%</text>
+    <text x="634" y="348" fill="#cbd5e1" font-size="11">I2C: SCL=47 SDA=38 (ES8311 + ES7210)</text>
+  </g>
+</svg>
+<figcaption>格子派 4G 硬件与屏幕图解</figcaption></figure></p>
+<h3>常见指示灯含义（新手速查）</h3>
+<ul>
+<li><strong>网络蓝灯（NET LED）</strong>：快闪 = 未联网/正在重连或配网热点模式；常亮 = 已连接网络且已链上 NRL/DMR/FMO 服务器。</li>
+<li><strong>发射红灯（PTT LED）</strong>：点亮 = 本机正在发射（或正在驱动外接电台发射）。</li>
+<li><strong>接收绿灯（SQL / AUDIO LED）</strong>：点亮 = 正在接收外接电台静噪或网络下行语音。</li>
+<li><strong>4G 模组绿灯（<code>gezipai_4g</code> 板载）</strong>：慢闪 = 已注网 LTE 待机或数据在线；常灭 = 模组未上电或已关闭。</li>
+</ul>
+<hr>
+<h2>3. 专家深潜：核心硬件资源与 GPIO 差异表</h2>
+<h3>3.1 格子派（<code>gezipai</code>）与 格子派 4G（<code>gezipai_4g</code>）关键引脚差异</h3>
+<blockquote><strong>专家踩坑提示</strong>：两款板卡虽同为 ESP32-S3 + ES8311/ES7210 + ST7789，但<strong>按键、屏幕 SPI 与 UART 引脚完全不同</strong>，切勿混刷固件！</blockquote>
+<div class="tbl-wrap"><table><thead><tr><th>功能</th><th><code>gezipai</code>（Wi-Fi 版）</th><th><code>gezipai_4g</code>（ESP32-S3-AI-2E）</th><th>备注</th></tr></thead><tbody><tr><td><strong>PTT 键</strong></td><td><code>GPIO18</code></td><td><strong><code>GPIO2</code></strong></td><td>均低电平有效</td></tr><tr><td><strong>音量 + / 音量 -</strong></td><td><code>GPIO1</code> / <code>GPIO2</code></td><td><strong><code>GPIO18</code></strong> / <strong><code>GPIO8</code></strong></td><td>菜单兼做上/下移</td></tr><tr><td><strong>I2C（音频总线）</strong></td><td><code>SCL=47</code>, <code>SDA=38</code></td><td><code>SCL=47</code>, <code>SDA=38</code></td><td>ES8311(<code>0x18</code>) + ES7210(<code>0x40</code>)</td></tr><tr><td><strong>I2S 音频</strong></td><td>MCLK=40, BCLK=39, DOUT=48, WS=45, DIN=21</td><td>完全一致</td><td>16kHz/8kHz 全双工</td></tr><tr><td><strong>功放使能 PA_EN</strong></td><td><code>GPIO46</code></td><td><code>GPIO46</code></td><td><code>gezipai_4g</code> 插入耳机自动拉低静音</td></tr><tr><td><strong>耳机插入检测</strong></td><td>无</td><td><strong><code>GPIO16</code></strong>（低有效）</td><td>100ms 消抖，插拔动态开关 <code>GPIO46</code></td></tr><tr><td><strong>ST7789 屏幕 SPI</strong></td><td>SCLK=7, MOSI=6, DC=16, CS=15, RST=5, BL=4</td><td><strong>SCLK=4, MOSI=5, DC=6, CS=7, RST=15, BL=9</strong></td><td>SPI 40MHz + 内部 DMA 缓冲防卡顿</td></tr><tr><td><strong>ML307R 4G 模组</strong></td><td>无</td><td><strong>UART1 TX=1, RX=42, PWR=17(常高)</strong></td><td>GPIO42 需先 <code>gpio_reset_pin</code> 解除 JTAG</td></tr><tr><td><strong>电池电压 ADC</strong></td><td><code>GPIO3</code>（1:2 分压）</td><td><code>GPIO3</code>（1:2 分压）</td><td>支持 Web <code>/battery</code> 万用表校准</td></tr></tbody></table></div>
+<h3>3.2 ESP32-S3 vs ESP32-S31 平台特性对比</h3>
+<ul>
+<li><strong>Web 浏览器直刷（WebSerial）</strong>：6 款 ESP32-S3 板卡均支持直接通过 Chrome/Edge 访问 <code>https://ota.nrlptt.com</code> 一键免驱动烧录；ESP32-S31 平台请使用 <code>esptool</code> 命令行或官方烧录工具。</li>
+<li><strong>Flash 与分区布局</strong>：ESP32-S3（16 MB Flash）使用 <code>part-s3.csv</code>（双 OTA 分区各 5 MB，保留 LittleFS 配置/呼号库与 <code>srmodels</code> 语音模型分区）；ESP32-S31 使用 <code>part-s31.csv</code>（单 App 分区 7 MB）。</li>
+<li><strong>RAM 架构守则</strong>：所有需要写 NVS / LittleFS / SPI Flash 的任务栈均放在<strong>内部 DRAM</strong>，大缓冲区（如音频缓冲、4G Socket 队列、HTTP 表单缓冲）放在 <strong>PSRAM</strong>，确保在语音高并发时绝不触发 Flash Cache 禁用崩溃。</li>
+</ul>
+<hr></section><section class="chapter" id="ch02"><h1>第 2 章：固件安装、Web 刷机与 OTA 在线升级</h1>
+<hr>
+<h2>1. 新手推荐：浏览器一键 USB 刷机（无需装任何软件）</h2>
+<p>适用板卡：<code>gezipai</code>、<code>gezipai_4g</code>、<code>bi4umd</code>、<code>bh4tdv</code>、<code>bh4tdv_2900w</code>、<code>bh4tdv_rf</code>（全部 6 款 ESP32-S3 板卡）。</p>
+<ol>
+<li>用<strong>带数据传输功能</strong>的 USB-C 数据线将设备连接到电脑。</li>
+<li>使用 <strong>Chrome</strong> 或 <strong>Edge</strong> 浏览器打开：<code>https://ota.nrlptt.com</code></li>
+<li>在页面中选择<strong>与你硬件完全一致的板卡型号</strong>（例如格子派 4G 必须选 <code>gezipai_4g</code>，切勿选成 <code>gezipai</code>）。</li>
+<li>点击 <strong>刷写固件 / Flash</strong>，在弹出的串口列表中选择新出现的 COM 口（ESP32-S3 内置 USB-Serial/JTAG，Win10/11 免装驱动）。</li>
+<li>等待约 30~60 秒进度到达 100%，设备自动重启并亮屏/亮灯即可开始配网！</li>
+</ol>
+<blockquote><strong>新手小技巧</strong>：如果插上电脑没出现串口，请按住板子上的 <strong><code>BOOT</code> 键不松手 → 再插上 USB（或按一下 RST）→ 松开 <code>BOOT</code></strong>，强行进入下载模式。</blockquote>
+<hr>
+<h2>2. 日常升级：Wi-Fi OTA 一键云端升级与本地刷入</h2>
+<p>设备联网后，无需再插 USB 线，直接打开设备 Web 后台 → 左侧菜单 <strong>固件升级（<code>/update</code>）</strong>：</p>
+<ul>
+<li><strong>云端 OTA 检查升级</strong>：点击 <strong>检查更新</strong> → 发现新版本后点击 <strong>立即安装</strong>，设备自动下载校验并重启到新分区（失败自动回滚，绝不变砖）。</li>
+<li><strong>本地 <code>.bin</code> 离线升级</strong>：在 <code>/update</code> 页面直接选择编译好的 <code>nrl-esp32.bin</code> 上传刷写（约 20~30 秒）。</li>
+</ul>
+<hr>
+<h2>3. 专家深潜：命令行烧录、源码编译与救砖</h2>
+<h3>3.1 <code>esptool</code> 精准烧录（保留配置 vs 整机首次烧录）</h3>
+<ul>
+<li><strong>仅更新应用固件（保留 Wi-Fi、呼号、DMR 密码与 RadioID 呼号库）</strong>：</li>
+</ul>
+<pre class="code-block"><code>  python -m esptool --chip esp32s3 -p COM14 -b 921600 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x20000 build\gezipai_4g\nrl-esp32.bin</code></pre>
+<ul>
+<li><strong>新板首次完整烧录（含 Bootloader + 分区表 + OTA Data + App + 语音模型）</strong>：</li>
+</ul>
+<pre class="code-block"><code>  python -m esptool --chip esp32s3 -p COM14 -b 460800 --before default-reset --after hard-reset write-flash &quot;@build/gezipai_4g/flash_args&quot;</code></pre>
+<h3>3.2 本地原生 ESP-IDF 编译（无 PlatformIO 依赖）</h3>
+<p>项目使用 ESP-IDF 6.2/6.3 原生构建，通过 <a href="../../scripts/build.py">scripts/build.py</a> 自动为每块板隔离构建目录（<code>build/&lt;board&gt;</code>）与 <code>sdkconfig</code>：</p>
+<pre class="code-block"><code># 1. 激活 ESP-IDF 环境
+&amp; C:\esp\esp-idf\export.ps1
+
+# 2. 编译单个板卡
+python scripts/build.py gezipai_4g
+
+# 3. 编译全部 9 款板卡
+python scripts/build.py all</code></pre>
+<h3>3.3 三种重置与救砖方式对比</h3>
+<div class="tbl-wrap"><table><thead><tr><th>方式</th><th>触发途径</th><th>清除范围</th><th>适用场景</th></tr></thead><tbody><tr><td><strong>仅清 Wi-Fi（保留呼号/音频）</strong></td><td>开机后长按 <strong><code>BOOT</code> 键 5 秒</strong>，或 Web <code>/api/system</code> <code>reset_net</code></td><td>仅已保存 Wi-Fi 列表</td><td>搬到新环境、热点死循环</td></tr><tr><td><strong>恢复出厂设置</strong></td><td>Web 概览页 <strong>恢复出厂设置</strong>，或本地串口 <code>AT+FACTORY_RESET=1</code></td><td>全部 NVS + 音频 + 模式 + DMR/FMO/4G 配置</td><td>配置调乱、转手他人</td></tr><tr><td><strong>全片擦除救砖</strong></td><td><code>esptool --chip esp32s3 -p COMx erase-flash</code> 后重新完整烧录</td><td>整片 Flash（含 LittleFS）</td><td>分区表变更或严重异常</td></tr></tbody></table></div>
+<blockquote><strong>安全机制说明</strong>：<code>AT+FACTORY_RESET=1</code> 在远程 NRL UDP AT 通道被硬性禁用，仅允许<strong>物理串口</strong>或<strong>局域网 Web 概览页</strong>触发，防止公网恶意擦除设备配置。</blockquote>
+<hr></section><section class="chapter" id="ch03"><h1>第 3 章：首次配网、多 Wi-Fi 管理与 4G 全网通配置</h1>
+<hr>
+<h2>1. 新手 3 步手机极速配网</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 310" width="880" height="310" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="880" height="310" rx="16" fill="#0f172a"/>
+  <text x="440" y="36" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">新手 5 分钟极速上手：首次手机配网 3 步曲（/setup）</text>
+
+  <!-- Step 1 -->
+  <rect x="28" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="62" cy="96" r="16" fill="#0284c7"/>
+  <text x="62" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">1</text>
+  <text x="88" y="101" fill="#7dd3fc" font-weight="700" font-size="14">连热点弹页面</text>
+  <text x="42" y="134" fill="#e2e8f0" font-size="12">手机连 Wi-Fi 热点：</text>
+  <rect x="42" y="144" width="162" height="28" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="123" y="162" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="12">NRL-xxxx</text>
+  <text x="42" y="194" fill="#cbd5e1" font-size="11.5">自动弹出精简配网页，</text>
+  <text x="42" y="212" fill="#cbd5e1" font-size="11.5">若未弹出请手动打开：</text>
+  <text x="42" y="232" fill="#fcd34d" font-family="monospace" font-size="11.5">http://192.168.4.1/setup</text>
+  <text x="42" y="260" fill="#94a3b8" font-size="10.5">※ 4G 板插卡即可直接通联</text>
+
+  <path d="M222 170 L246 170" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+  <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#38bdf8"/></marker></defs>
+
+  <!-- Step 2 -->
+  <rect x="250" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#a855f7" stroke-width="2"/>
+  <circle cx="284" cy="96" r="16" fill="#9333ea"/>
+  <text x="284" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">2</text>
+  <text x="310" y="101" fill="#d8b4fe" font-weight="700" font-size="14">选服务器设呼号</text>
+  <text x="264" y="132" fill="#94a3b8" font-size="11">① NRL 服务器与端口</text>
+  <rect x="264" y="140" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="272" y="157" fill="#e2e8f0" font-family="monospace" font-size="11">m.nrlptt.com : 60050</text>
+  <text x="264" y="186" fill="#94a3b8" font-size="11">② 本机呼号与 SSID</text>
+  <rect x="264" y="194" width="106" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="272" y="211" fill="#86efac" font-family="monospace" font-size="12">BG4XYZ</text>
+  <rect x="376" y="194" width="50" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="401" y="211" text-anchor="middle" fill="#86efac" font-family="monospace" font-size="12">1</text>
+  <text x="264" y="242" fill="#cbd5e1" font-size="11">点服务器框可直接浏览</text>
+  <text x="264" y="258" fill="#cbd5e1" font-size="11">全部节点，输入即筛选</text>
+
+  <path d="M444 170 L468 170" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <!-- Step 3 -->
+  <rect x="472" y="64" width="190" height="214" rx="14" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+  <circle cx="506" cy="96" r="16" fill="#d97706"/>
+  <text x="506" y="101" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">3</text>
+  <text x="532" y="101" fill="#fcd34d" font-weight="700" font-size="14">选 Wi-Fi 并连接</text>
+  <text x="486" y="132" fill="#94a3b8" font-size="11">③ 扫描并下拉选择 2.4G Wi-Fi</text>
+  <rect x="486" y="140" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="494" y="157" fill="#e2e8f0" font-size="11">HomeWiFi (-52 dBm) ▾</text>
+  <rect x="486" y="174" width="162" height="26" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="494" y="191" fill="#94a3b8" font-size="11">•••••••• (Wi-Fi 密码)</text>
+  <rect x="486" y="212" width="162" height="30" rx="8" fill="#0284c7"/>
+  <text x="567" y="231" text-anchor="middle" fill="#fff" font-weight="700" font-size="12">保存并连接</text>
+  <text x="486" y="262" fill="#cbd5e1" font-size="10.5">支持最多保存 5 个热点自动切换</text>
+
+  <path d="M666 170 L690 170" stroke="#22c55e" stroke-width="2.5" marker-end="url(#arrG)"/>
+  <defs><marker id="arrG" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#22c55e"/></marker></defs>
+
+  <!-- Done -->
+  <rect x="694" y="64" width="158" height="214" rx="14" fill="#14532d" stroke="#22c55e" stroke-width="2"/>
+  <text x="773" y="106" text-anchor="middle" fill="#86efac" font-weight="800" font-size="16">✓ 通联就绪</text>
+  <text x="773" y="138" text-anchor="middle" fill="#f0fdf4" font-size="12">蓝灯常亮 / 屏幕出 IP</text>
+  <text x="773" y="164" text-anchor="middle" fill="#bbf7d0" font-size="12">按住 PTT 即可讲话</text>
+  <rect x="708" y="186" width="130" height="72" rx="8" fill="#052e16" stroke="#22c55e"/>
+  <text x="773" y="206" text-anchor="middle" fill="#86efac" font-size="11" font-weight="700">后续进阶管理</text>
+  <text x="773" y="224" text-anchor="middle" fill="#dcfce7" font-family="monospace" font-size="10.5">http://&lt;设备IP&gt;</text>
+  <text x="773" y="244" text-anchor="middle" fill="#bbf7d0" font-size="10.5">切 DMR / FMO / APRS</text>
+</svg>
+<figcaption>3 步极速配网示意图</figcaption></figure></p>
+<ol>
+<li>设备首次开机（或换了新环境连不上旧 Wi-Fi）时，会自动开启名为 <strong><code>NRL-xxxx</code></strong> 的开放热点。</li>
+<li>用手机连接该热点，系统会自动弹出<strong>手机端精简配网向导</strong>（若未自动弹出，打开手机浏览器手动访问 <code>http://192.168.4.1/setup</code>，注意是 <code>http://</code> 而非 <code>https://</code>）。</li>
+<li>按页面顺序完成 3 步：</li>
+</ol>
+<ul>
+<li><strong>第 1 步</strong>：选择 NRL 服务器（默认 <code>m.nrlptt.com</code>，端口 <code>60050</code>）。点击输入框可直接浏览全部内置服务器，输入关键字即可筛选。</li>
+<li><strong>第 2 步</strong>：填写你的<strong>业余呼号</strong>与 <strong>SSID</strong>（如 <code>BG4XYZ</code> / <code>1</code>）。</li>
+<li><strong>第 3 步</strong>：在下拉框中选择附近的 <strong>2.4 GHz Wi-Fi 热点</strong>，输入密码后点击 <strong>保存并连接</strong>。</li>
+</ul>
+<ol>
+<li>几秒内页面会自动回显设备获取到的局域网 IP（如 <code>192.168.31.210</code>），此时设备热点会在 5 秒后自动关闭以节省功耗，即可开始通联！</li>
+</ol>
+<hr>
+<h2>2. 多 Wi-Fi 热点列表与优先级（最多保存 5 个）</h2>
+<p>进入完整 Web 后台 → <strong>WiFi 配置（<code>/wifi</code>）</strong>：</p>
+<ul>
+<li>设备支持保存最多 <strong>5 个常用热点</strong>（家里、办公室、手机个人热点等），列表顺序即为连接优先级；</li>
+<li>可点击 <strong>上移 / 下移 / 删除</strong> 自由调整顺序；</li>
+<li>断电重启或离开旧环境后，设备自动扫描并接入优先级最高的可用热点。</li>
+</ul>
+<hr>
+<h2>3. 4G 蜂窝网络配置（<code>gezipai_4g</code> 专属）</h2>
+<p><code>gezipai_4g</code> 内置中国移动 OneMO <strong>ML307R-DL</strong> 4G LTE Cat.1 全网通模组（支持电信/移动/联通 4G Nano-SIM 卡）：</p>
+<ol>
+<li><strong>插卡开机即用</strong>：断电插入有效 Nano-SIM 卡，上电后约 <strong>7~8 秒</strong>即可完成驻网与拨号，屏幕顶部 Wi-Fi 旁显示绿色 <strong><code>4G -71dB</code></strong>，并自动通过 LTE 基站校准系统时钟。</li>
+<li><strong>双网策略（Web <code>/wifi</code> → 4G 蜂窝卡片）</strong>：</li>
+</ol>
+<ul>
+<li><strong>启用 4G 模组</strong>：关闭时模组进入 <code>AT+CFUN=0</code> 低功耗并释放电源键，显著延长续航。</li>
+<li><strong>Wi-Fi 与 4G 同时在线时优先走 Wi-Fi</strong>（默认勾选）：</li>
+<li>有 Wi-Fi 时走 Wi-Fi，零流量消耗；</li>
+<li>一旦走出 Wi-Fi 覆盖区，NRL / DMR / APRS-IS <strong>自动无缝切到 4G</strong>；回到室内 Wi-Fi 恢复后自动切回。</li>
+<li>取消勾选时则<strong>强制 4G 优先</strong>（仍可同时连着局域网 Wi-Fi 访问 Web 控制台）。</li>
+<li><strong>纯 4G 在线时保持管理热点开启</strong>（默认勾选）：在户外无路由器环境下，手机仍可连上设备的 <code>NRL-xxxx</code> 热点打开 <code>http://192.168.4.1</code> 切换房间、改 DMR 通话组或调音量，而语音数据继续走 4G！</li>
+<li><strong>APN 设置</strong>：绝大多数公网 SIM 卡留空（自动识别）即可；物联网专网卡可填入运营商指定 APN（如 <code>cmiot</code> / <code>ctnet</code> / <code>3gnet</code>）。</li>
+</ul>
+<hr>
+<h2>4. 专家深潜：网络状态机与 4G AT-Socket 路由原理解析</h2>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid 架构/流程图</div><pre class="mermaid-src">stateDiagram-v2
+    [*] --&gt; Boot: 上电启动
+    Boot --&gt; DualCheck: 并行启动 Wi-Fi STA + ML307R 4G
+    DualCheck --&gt; WifiPrimary: Wi-Fi 连上 &amp; prefer_wifi=1
+    DualCheck --&gt; CellPrimary: 无 Wi-Fi 或 prefer_wifi=0 (且 4G ONLINE)
+    DualCheck --&gt; ApSetup: Wi-Fi &amp; 4G 均离线 (保持 AP + Captive DNS)
+    WifiPrimary --&gt; CellPrimary: Wi-Fi 断开 / 切换 4G 优先
+    CellPrimary --&gt; WifiPrimary: Wi-Fi 恢复 &amp; prefer_wifi=1
+    CellPrimary --&gt; CellWithAp: 无 Wi-Fi &amp; keep_ap_on_4g=1 (保留 192.168.4.1 管理热点)</pre></div>
+<h3>专家排障要点</h3>
+<ul>
+<li><strong>为何在无路由器时手机连上 <code>192.168.4.1</code> 后配置了新 Wi-Fi 立刻生效？</strong></li>
+</ul>
+<p>新版配网门户使用双层回退机制：保存新凭证后触发 <code>nrlWifiConnect</code> 异步重连并清除退避计时器，同时保持 AP 存活直至 <code>STA_GOT_IP</code> 成功后延迟 5 秒关闭，防止配置输错密码后失联。</p>
+<ul>
+<li><strong>ML307R-DL 为何使用 AT-Socket 而非 PPPoS？</strong></li>
+</ul>
+<p>实测出厂 <code>ML307R-DL-MBRH0S01</code> 固件未实现串口 PPP（<code>ATD*99#</code> 返回 <code>ERROR</code>），固件直接在 921600 bps <code>UART1</code> 上驱动 ML307R 的 6 路并发 HEX Socket（<code>AT+MIPCALL</code> / <code>AT+MIPOPEN</code> / <code>AT+MIPSEND</code> / <code>+MIPURC</code>）：</p>
+<ul>
+<li>HEX 帧模式彻底免疫 <code>\r\n</code> 与 <code>0x00</code> 二进制粘包，单路吞吐 ~45 KB/s，轻松承载 NRL 8 kHz G.711（~10 KB/s）与 DMR（~1 KB/s）；</li>
+<li>全双工异步 URC 泵在 <code>AT+MIPSEND</code> 发送期间同步捕获下行 <code>+MIPURC: &quot;rudp&quot;</code>，避免语音丢包；</li>
+<li>省去 lwIP PPP 约 34 KB Flash 与 RAM 开销；</li>
+<li>串口可通过 <code>AT+4G=?</code> 查看 IP/CSQ/运营商/IMEI/ICCID，通过 <code>AT+4G_AT=AT+CSQ</code> 直接诊断模组底层状态。</li>
+<li><strong>静态 IP 配置</strong>：固定机房节点可在 <code>/wifi</code> 取消勾选 DHCP，手动指定 IP、子网掩码、网关与 DNS（DNS 不可留空，推荐 <code>223.5.5.5</code> 或路由器网关 IP）。</li>
+</ul>
+<hr></section><section class="chapter" id="ch04"><h1>第 4 章：NRL / DMR / FMO 三模式通联与实时来话监控</h1>
+<hr>
+<h2>1. 三种主通联模式一键切换（互斥 + 独立呼号）</h2>
+<p>打开设备 Web 概览页（<code>/</code>），最顶部即为显著的 <strong>通联模式切换栏</strong>（单选互斥）：</p>
+<ul>
+<li>选中哪种模式，左侧导航栏自动显示对应配置菜单，底层自动挂起另外两种模式以释放宝贵的内部内存与带宽；</li>
+<li><strong>每种模式拥有完全独立的呼号配置</strong>，切换模式无需反复修改呼号；</li>
+<li>概览页顶部同时设有 <strong>实时来话呼号卡片</strong>（来话时绿框高亮并显示最近 5 条通联记录），任意子页面顶栏也会同步弹出实时来话徽章。</li>
+</ul>
+<div class="tbl-wrap"><table><thead><tr><th>维度</th><th><strong>NRL 模式</strong>（默认）</th><th><strong>DMR 模式</strong></th><th><strong>FMO-V4 模式</strong></th></tr></thead><tbody><tr><td><strong>协议与端口</strong></td><td>NRL 自定义 UDP（默认 <code>60050</code>）</td><td>Homebrew MMDVM UDP（<code>62031</code> 等）</td><td>FMO-V4 MQTT over TLS</td></tr><tr><td><strong>语音编码</strong></td><td>G.711 A-law（8 kHz）或 Opus（16 kHz）</td><td>开源 <code>xombe</code> AMBE+2（3600 bps）</td><td>Opus 宽带语音</td></tr><tr><td><strong>呼号体系</strong></td><td>呼号 + SSID（如 <code>BG4XYZ-1</code>）</td><td>独立 DMR 呼号 + 7 位 DMR ID + ESSID</td><td>设备身份证书呼号</td></tr><tr><td><strong>4G 直连支持</strong></td><td>✅ 原生支持</td><td>✅ 原生支持</td><td>Wi-Fi / 有线</td></tr><tr><td><strong>典型玩法</strong></td><td>国内 NRL 互联房间、中继互联、远程 AT</td><td>BrandMeister / HBlink 全球 DMR 组通联</td><td>FMO 生态房间、点对点 QSO、自有服务器广播</td></tr></tbody></table></div>
+<hr>
+<h2>2. NRL 模式配置指南</h2>
+<p>进入 <code>/nrl</code>：</p>
+<ol>
+<li><strong>服务器选择</strong>：直接点击服务器输入框即可展开全部内置与云端同步节点（如 <code>m.nrlptt.com</code>、<code>js.nrlptt.com</code> 等），输入城市或域名关键字实时筛选；也支持手输自定义域名/IP 与端口。</li>
+<li><strong>呼号与 SSID</strong>：位于第一行，呼号须为 4-6 位合法业余呼号（自动转大写），SSID <code>0~255</code> 用于区分同一呼号下的多台设备。</li>
+<li><strong>关键语音参数</strong>：</li>
+</ol>
+<ul>
+<li><strong>声码器</strong>：G.711 兼容性最好（兼容老旧 NRL 节点）；Opus 带宽更省、人声更清晰（需服务器及对端支持）。</li>
+<li><strong>尾音抑制（<code>tail_suppress_ms</code>）</strong>：外接对讲机/中继若有松手尾音，建议设 <code>150~300 ms</code>；纯便携机（格子派）设为 <code>0</code>。</li>
+<li><strong>超时保护（<code>ptt_timeout</code>）</strong>：防止按键卡死长发，建议 <code>180</code> 秒。</li>
+</ul>
+<hr>
+<h2>3. DMR 模式配置指南（内置 <code>xombe</code> 声码器 + RadioID 呼号库）</h2>
+<p>进入 <code>/dmr</code>：</p>
+<ol>
+<li><strong>填写身份</strong>：填写你的 <strong>DMR 呼号</strong>、<strong>7 位 DMR ID</strong>（可在 <code>radioid.net</code> 注册）与 <strong>ESSID</strong>（2 位后缀，如 <code>01</code>，构成 9 位中继 ID 避免同号互踢）。</li>
+<li><strong>选择服务器预设</strong>：内置 <code>4602.master.brandmeister.network</code> 与 <code>dmr.nrlptt.com</code>，可添加自定义服务器。<strong>每个服务器独立保存名称、地址、端口和密码</strong>，以后切换服务器无需重复输入密码！</li>
+</ol>
+<blockquote><strong>BrandMeister 必读</strong>：必须先登录 BrandMeister SelfCare → Profile → 开启 <strong>Hotspot Security</strong> 并设置专属密码，填入此处密码框（不要填默认 <code>passw0rd</code>）。</blockquote>
+<ol>
+<li><strong>切换通话组（TG）</strong>：内置常用组 <code>TG91</code>、<code>46001</code>、<code>46025</code>、<code>4601</code>，支持自定义添加群组/个呼；带屏板卡可直接在机身按键菜单中切组！点击网页 <strong>TG4000 断组</strong> 可立即退出当前动态通话组。</li>
+<li><strong>RadioID 离线呼号库</strong>：点击更新 <strong>中国区（460xxxx）</strong> 或 <strong>亚洲区</strong> 呼号库后，收到 DMR 语音时屏幕与 Web 来话卡片会自动将纯数字 ID 翻译为对方真实呼号！</li>
+<li><strong>网页 PTT</strong>：支持直接在 <code>/dmr</code> 页面按住测试 PTT 讲话。</li>
+</ol>
+<h3>专家提示：<code>xombe</code> 声码器参数</h3>
+<ul>
+<li><strong>NS（噪声抑制）</strong>：开启可压低环境风噪，安静室内可关闭以保留更自然人声。</li>
+<li><strong>开环量化（Open Quant）</strong>：关闭（闭环）音质最佳；开启编码耗时更低。可在 <code>/dmr</code> 页面实时查看每 20 ms 帧的编解码微秒耗时（<code>enc_last_us</code> / <code>dec_last_us</code>）及压测工具。</li>
+</ul>
+<hr>
+<h2>4. FMO-V4 模式配置指南</h2>
+<p>进入 <code>/fmo</code>：</p>
+<ol>
+<li><strong>证书激活</strong>：支持在线一键激活设备证书（<code>/fmo/activate</code>）或手动上传 PEM 用户证书/中间证书/设备私钥（详见 <a href="../fmo-device-activate-api.md">fmo-device-activate-api.md</a>）。</li>
+<li><strong>选择服务器与收藏</strong>：自动通过发现服务列出在线 FMO 服务器，支持一键收藏与快速切换。</li>
+<li><strong>自有服务器直连与广播（专家功能）</strong>：若你自建了同呼号 FMO-V4 服务器，填入 host/port 点击 <strong>连接我的服务器</strong>，系统以本机证书 <code>super</code> 角色直连登录；满足门控条件（MQTT 在线 + <code>super</code> 角色 + APRS-IS verified + SNTP 已同步）后，可开启周期 APRS-IS STATION 广播。</li>
+</ol>
+<hr></section><section class="chapter" id="ch05"><h1>第 5 章：音频调校、VOX / AEC 原理与外接电台接线</h1>
+<hr>
+<h2>1. 新手快速调音（3 分钟出好声音）</h2>
+<p>打开 Web 后台 → <strong>音频设置（<code>/audio</code>）</strong>，页面顶部自带 <strong>10 Hz 实时麦克风电平表</strong>（边说话边观察绿色指示条）：</p>
+<ol>
+<li><strong>对着麦克风以正常音量说话</strong>：调整 <code>麦克风音量</code> 与 <code>软件 PCM 增益</code>，让说话时电平条峰值稳定跳动在 <strong><code>-12 dB ~ -6 dB</code></strong> 区间（不顶红、不发闷）。</li>
+<li><strong>避免底噪与喷麦</strong>：建议打开 <strong>高通滤波（~200 Hz HPF）</strong>，明显削减风扇声、车内低频嗡嗡声和交流电哼声。</li>
+<li><strong>消除回声</strong>：便携机（如格子派）在室内外放容易产生回声时，打开 <strong>AEC 回声消除</strong>（参考源选 <code>网络下行播放</code>）与 <strong>AI 降噪（NSNET2）</strong>。</li>
+<li><strong>调乱了一键还原</strong>：页面底部点击 <strong>恢复默认音频参数</strong> 即可瞬间回到出厂平衡状态。</li>
+<li><strong>2900W 离线环回自检</strong>：<code>bh4tdv_2900w</code> 板子<strong>无需连接任何 Wi-Fi 或服务器</strong>，直接按住板载 <strong><code>LOOP</code> 键（GPIO1）</strong> 说话，麦克风采集的音频会实时直通 ES8311 DAC 放回耳机/喇叭，10 秒确认硬件和音量正常！</li>
+</ol>
+<hr>
+<h2>2. 专家深潜：音频 DSP 增益分级全链路</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 380" width="920" height="380" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="a1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#38bdf8"/></marker>
+    <marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#22c55e"/></marker>
+    <marker id="a3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#f59e0b"/></marker>
+  </defs>
+  <rect width="920" height="380" rx="16" fill="#0f172a"/>
+  <text x="460" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">音频 DSP 增益分级与防啸叫/VOX 调校架构图（专家必读）</text>
+
+  <!-- TX Path Header -->
+  <text x="30" y="68" fill="#38bdf8" font-size="13" font-weight="700">▲ 上行发射链（Mic / 电台 RX 音频 → 网络）</text>
+
+  <!-- TX Blocks -->
+  <rect x="28" y="82" width="124" height="72" rx="10" fill="#1e293b" stroke="#38bdf8"/>
+  <text x="90" y="106" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">① 模拟前端 PGA</text>
+  <text x="90" y="124" text-anchor="middle" fill="#94a3b8" font-size="10.5">ES8311 REG14</text>
+  <text x="90" y="140" text-anchor="middle" fill="#94a3b8" font-size="10.5">或 ES7210 MIC Gain</text>
+
+  <line x1="152" y1="118" x2="176" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="180" y="82" width="124" height="72" rx="10" fill="#1e293b" stroke="#38bdf8"/>
+  <text x="242" y="106" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">② ADC 数字音量</text>
+  <text x="242" y="124" text-anchor="middle" fill="#94a3b8" font-size="10.5">mic_volume 0..255</text>
+  <text x="242" y="140" text-anchor="middle" fill="#7dd3fc" font-size="10.5">ES8311: 191 = 0dB</text>
+
+  <line x1="304" y1="118" x2="328" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="332" y="82" width="136" height="72" rx="10" fill="#1e293b" stroke="#a855f7"/>
+  <text x="400" y="104" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">③ 200Hz HPF + PCM</text>
+  <text x="400" y="122" text-anchor="middle" fill="#d8b4fe" font-size="10.5">mic_pcm_gain 0.1~5x</text>
+  <text x="400" y="138" text-anchor="middle" fill="#94a3b8" font-size="10.5">滤除低频哼声/风噪</text>
+
+  <line x1="468" y1="118" x2="492" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="496" y="82" width="146" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="569" y="104" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">④ esp-sr AEC / AI</text>
+  <text x="569" y="122" text-anchor="middle" fill="#86efac" font-size="10.5">回声消除 + NSNET2</text>
+  <text x="569" y="138" text-anchor="middle" fill="#94a3b8" font-size="10.5">16kHz AFE 参考对齐</text>
+
+  <line x1="642" y1="118" x2="666" y2="118" stroke="#38bdf8" stroke-width="2" marker-end="url(#a1)"/>
+
+  <rect x="670" y="82" width="222" height="72" rx="10" fill="#1e293b" stroke="#f59e0b"/>
+  <text x="781" y="103" text-anchor="middle" fill="#fcd34d" font-size="12" font-weight="700">⑤ 门控与多模编码器</text>
+  <text x="781" y="121" text-anchor="middle" fill="#e2e8f0" font-size="10.5">PTT / SQL / VOX(滞回防抖) / 尾音抑制</text>
+  <text x="781" y="139" text-anchor="middle" fill="#cbd5e1" font-size="10.5">NRL(G.711/Opus) · DMR(xombe) · FMO</text>
+
+  <!-- Sweet spot meter bar -->
+  <rect x="28" y="172" width="864" height="38" rx="8" fill="#172554" stroke="#3b82f6"/>
+  <text x="42" y="195" fill="#93c5fd" font-size="12" font-weight="700">Web 实时电平表黄金区：</text>
+  <rect x="200" y="183" width="280" height="16" rx="4" fill="#1e293b"/>
+  <rect x="200" y="183" width="130" height="16" rx="4" fill="#475569"/>
+  <rect x="330" y="183" width="98" height="16" fill="#22c55e"/>
+  <rect x="428" y="183" width="52" height="16" rx="2" fill="#ef4444"/>
+  <text x="265" y="195" text-anchor="middle" fill="#cbd5e1" font-size="10">底噪 &lt;-45dB</text>
+  <text x="379" y="195" text-anchor="middle" fill="#052e16" font-size="10" font-weight="700">-12 ~ -6dB 最佳</text>
+  <text x="454" y="195" text-anchor="middle" fill="#fff" font-size="10">削波!</text>
+  <text x="494" y="195" fill="#e2e8f0" font-size="11">VOX 建议：开=-32dB / 关=-40dB / 保持=600ms</text>
+
+  <!-- RX Path Header -->
+  <text x="30" y="238" fill="#22c55e" font-size="13" font-weight="700">▼ 下行接收链（网络解码 → 扬声器 / 耳机 / 外接电台 TX）</text>
+
+  <rect x="28" y="252" width="180" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="118" y="276" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">解码器 &amp; 抖动缓冲</text>
+  <text x="118" y="294" text-anchor="middle" fill="#86efac" font-size="10.5">G.711 / Opus / xombe AMBE</text>
+  <text x="118" y="310" text-anchor="middle" fill="#94a3b8" font-size="10.5">8kHz ↔ 16kHz 自动重采样</text>
+
+  <line x1="208" y1="288" x2="240" y2="288" stroke="#22c55e" stroke-width="2" marker-end="url(#a2)"/>
+
+  <rect x="244" y="252" width="190" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="339" y="276" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">AudioRouter 混音路由</text>
+  <text x="339" y="294" text-anchor="middle" fill="#cbd5e1" font-size="10.5">语音打断背景音乐 / 信标</text>
+  <text x="339" y="310" text-anchor="middle" fill="#fcd34d" font-size="10.5">同步送 AEC 回声参考端</text>
+
+  <!-- AEC Reference feedback arrow -->
+  <path d="M339 252 L339 224 L569 224 L569 158" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#a3)"/>
+  <text x="454" y="220" text-anchor="middle" fill="#fcd34d" font-size="10.5">AEC 参考信号（消除喇叭回声）</text>
+
+  <line x1="434" y1="288" x2="466" y2="288" stroke="#22c55e" stroke-width="2" marker-end="url(#a2)"/>
+
+  <rect x="470" y="252" width="180" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="560" y="276" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">ES8311 DAC + DRC/EQ</text>
+  <text x="560" y="294" text-anchor="middle" fill="#cbd5e1" font-size="10.5">line_out_volume 0..255</text>
+  <text x="560" y="310" text-anchor="middle" fill="#94a3b8" font-size="10.5">动态压缩防破音 (REG34)</text>
+
+  <line x1="650" y1="288" x2="682" y2="288" stroke="#22c55e" stroke-width="2" marker-end="url(#a2)"/>
+
+  <rect x="686" y="252" width="206" height="72" rx="10" fill="#1e293b" stroke="#22c55e"/>
+  <text x="789" y="274" text-anchor="middle" fill="#86efac" font-size="12" font-weight="700">终端输出与联控</text>
+  <text x="789" y="292" text-anchor="middle" fill="#e2e8f0" font-size="10.5">喇叭 PA(IO46) / 耳机自动切换</text>
+  <text x="789" y="310" text-anchor="middle" fill="#cbd5e1" font-size="10.5">或外接电台 Mic + 拉高 PTT_OUT</text>
+
+  <text x="460" y="360" text-anchor="middle" fill="#94a3b8" font-size="11">提示：bh4tdv_2900w 支持离线按住 LOOP 键（IO1）直通 ADC→DAC，无需联网即可完成麦克风与喇叭/电台通路自检</text>
+</svg>
+<figcaption>音频 DSP 增益分级与 VOX/AEC 架构图</figcaption></figure></p>
+<h3>2.1 为什么“把软件增益拉满”会失真？（增益分级铁律）</h3>
+<ol>
+<li><strong>第一级（硬件模拟 PGA）</strong>：ES8311 <code>REG14</code>（0..10，0~+30 dB）或 ES7210 <code>MIC1/2 Gain</code>。若输入源是车台高电平耳机口，<strong>务必先降硬件 PGA</strong>，否则在 ADC 采样前就已经削波，后面怎么调软件都救不回来。</li>
+<li><strong>第二级（ADC 数字音量）</strong>：ES8311 <code>REG17</code>（<code>0..255</code>，<code>191 = 0 dB</code>），步进 0.5 dB，微调基准电平。</li>
+<li><strong>第三级（软件 PCM 增益）</strong>：<code>mic_pcm_gain</code>（<code>0.1x ~ 5.0x</code>），适合驻极体咪头信号偏弱时补足到 <code>-12 ~ -6 dB</code>。</li>
+<li><strong>第四级（输出 DRC 动态压缩）</strong>：开启 ES8311 <code>DAC DRC</code>（专家模式 <code>REG34/REG35</code>）可在不破音的前提下显著提高小音量清晰度，非常适合中继网兜底。</li>
+</ol>
+<h3>2.2 VOX 声控发射黄金参数（防误触发 + 不吞字）</h3>
+<ul>
+<li><strong>开启阈值（<code>vox_open_db</code>）</strong>：高于静默环境底噪 <strong>8~12 dB</strong>（例如室内底噪 <code>-48 dB</code> → 设 <code>-34 dB</code>）。</li>
+<li><strong>关闭阈值（<code>vox_close_db</code>）</strong>：比开启阈值低 <strong>6~8 dB</strong>（形成施密特滞回窗口，如 <code>-42 dB</code>），防止音量边缘抖动反复开关发射。</li>
+<li><strong>触发延迟（<code>vox_attack_ms</code>）</strong>：<code>40~80 ms</code>，过滤键盘敲击等瞬态尖峰。</li>
+<li><strong>松手保持（<code>vox_hang_ms</code>）</strong>：<code>500~800 ms</code>，确保句间短暂停顿不掉线。</li>
+</ul>
+<hr>
+<h2>3. 外接车台 / 手台接线与 PTT / SQL 极性避坑指南</h2>
+<p><figure class="svg-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="880" height="340" rx="16" fill="#0f172a"/>
+  <text x="440" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">外接电台网关接线与 PTT / SQL 极性对照（3188 vs 2900W）</text>
+
+  <!-- Left: NRL-ESP32 Gateway -->
+  <rect x="34" y="64" width="286" height="240" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <text x="177" y="92" text-anchor="middle" fill="#7dd3fc" font-size="14" font-weight="700">NRL-ESP32 网关控制板</text>
+  <text x="177" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">bh4tdv (3188) / bh4tdv_2900w (双电台)</text>
+
+  <g font-family="monospace" font-size="11.5">
+    <rect x="48" y="124" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="142" fill="#fca5a5">PTT1_OUT : 3188=IO8  | 2900W=IO39</text>
+    <rect x="48" y="158" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="176" fill="#fdba74">PTT2_OUT : 2900W=IO38 (极性可调)</text>
+    <rect x="48" y="192" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="210" fill="#86efac">SQL1_IN  : 3188=IO17 | 2900W=IO41</text>
+    <rect x="48" y="226" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="244" fill="#86efac">SQL2_IN  : 3188=IO18 | 2900W=IO40</text>
+    <rect x="48" y="260" width="258" height="28" rx="6" fill="#0f172a"/>
+    <text x="58" y="278" fill="#7dd3fc">AUDIO    : ES8311 LINE_OUT ↔ MIC_IN</text>
+  </g>
+
+  <!-- Wires in middle -->
+  <g stroke-width="2.2" fill="none">
+    <path d="M320 138 L556 116" stroke="#ef4444"/>
+    <path d="M320 172 L556 154" stroke="#f97316" stroke-dasharray="6,4"/>
+    <path d="M320 206 L556 196" stroke="#22c55e"/>
+    <path d="M320 240 L556 232" stroke="#22c55e" stroke-dasharray="6,4"/>
+    <path d="M320 274 L556 274" stroke="#38bdf8"/>
+  </g>
+
+  <!-- Wire Badges -->
+  <rect x="372" y="104" width="132" height="22" rx="11" fill="#450a0a" stroke="#ef4444"/>
+  <text x="438" y="119" text-anchor="middle" fill="#fecaca" font-size="10.5">控制电台发射 (光耦/MOS)</text>
+  <rect x="372" y="184" width="132" height="22" rx="11" fill="#052e16" stroke="#22c55e"/>
+  <text x="438" y="199" text-anchor="middle" fill="#bbf7d0" font-size="10.5">电台静噪触发上行</text>
+  <rect x="372" y="262" width="132" height="22" rx="11" fill="#172554" stroke="#38bdf8"/>
+  <text x="438" y="277" text-anchor="middle" fill="#bae6fd" font-size="10.5">双向隔离音频 + 共地</text>
+
+  <!-- Right: External Radio -->
+  <rect x="560" y="64" width="286" height="240" rx="14" fill="#1e293b" stroke="#22c55e" stroke-width="2"/>
+  <text x="703" y="92" text-anchor="middle" fill="#86efac" font-size="14" font-weight="700">外接车台 / 手台 / 中继台</text>
+  <text x="703" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">Moto 3188 · 2900W · Yaesu · K头手台</text>
+
+  <g font-size="11.5" fill="#e2e8f0">
+    <text x="576" y="138">• <tspan fill="#fca5a5" font-weight="700">PTT 输入</tspan>：多数电台低电平拉地发射</text>
+    <text x="576" y="158">• <tspan fill="#fdba74" font-weight="700">双台切换</tspan>：Web 可选 PTT1 / PTT2 / 双发</text>
+    <text x="576" y="186">• <tspan fill="#86efac" font-weight="700">SQL 极性注意（极易踩坑！）</tspan>：</text>
+    <text x="588" y="206" fill="#cbd5e1">3188 SQL1 默认<tspan fill="#fcd34d">高有效</tspan>，SQL2 低有效</text>
+    <text x="588" y="226" fill="#cbd5e1">2900W SQL1/SQL2 均默认<tspan fill="#fcd34d">低有效</tspan></text>
+    <text x="588" y="246" fill="#94a3b8">可在 Web /audio 页实时翻转极性</text>
+    <text x="576" y="278">• <tspan fill="#7dd3fc" font-weight="700">抗干扰</tspan>：加 600Ω 隔离牛 + 磁环防 RF 串扰</text>
+  </g>
+</svg>
+<figcaption>外接电台网关接线与 PTT/SQL 极性对照</figcaption></figure></p>
+<h3>3.1 极性核对表（90% 外接电台“一直发射”或“不触发”的根因）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>板卡</th><th><code>SQL1</code> 默认有效电平</th><th><code>SQL2</code> 默认有效电平</th><th><code>PTT_OUT</code> / <code>PTT2_OUT</code></th><th>如何调整</th></tr></thead><tbody><tr><td><strong><code>bh4tdv</code> (3188)</strong></td><td>高电平有效（<code>1</code>）</td><td>低电平有效（<code>0</code>，内部上拉）</td><td><code>IO8</code> 高电平驱动光耦/三极管</td><td>Web <code>/audio</code> 实时切换极性</td></tr><tr><td><strong><code>bh4tdv_2900w</code></strong></td><td><strong>低电平有效（<code>0</code>）</strong></td><td><strong>低电平有效（<code>0</code>）</strong></td><td><code>PTT1=IO39</code>, <code>PTT2=IO38</code>（可独立设高/低有效，并可选单发或双发）</td><td>Web <code>/audio</code> 实时切换</td></tr><tr><td><strong><code>gezipai</code></strong></td><td>无（机身 PTT <code>IO18</code>）</td><td>—</td><td><code>IO14</code>（下行语音时自动拉高，可联动外接电台发射）</td><td>自动</td></tr><tr><td><strong><code>gezipai_4g</code></strong></td><td>无（机身 PTT <code>IO2</code>）</td><td>—</td><td>无外接 PTT（内置 3.5mm 耳机检测 <code>IO16</code> 自动切换功放 <code>IO46</code>）</td><td>自动</td></tr></tbody></table></div>
+<h3>3.2 抗射频自激与交流哼声实战建议</h3>
+<ul>
+<li><strong>音频隔离</strong>：网关板与车台/电源共地时极易引入开关电源高频啸叫，强烈建议在 TX/RX 两路音频线上串联 <strong>600Ω:600Ω 音频隔离变压器</strong> + 0.1 µF 隔直电容。</li>
+<li><strong>RF 屏蔽</strong>：大功率发射时若 ESP32 发生重启或掉 Wi-Fi，请在音频线与电源线上绕 2~3 圈 <strong>铁氧体磁环（43 号料）</strong>，并保持 ESP32 天线远离电台馈线。</li>
+<li><strong>内置射频板卡（<code>bh4tdv_rf</code>）</strong>：免外部接线，直接在 Web <code>/radio</code> 配置内置 <strong>SR-110U</strong> 的收发频点、亚音（CTCSS/CDCSS）、静噪、功率和带宽即可（详参 <a href="../bh4tdv-rf.md">bh4tdv-rf.md</a>）。</li>
+</ul>
+<hr></section><section class="chapter" id="ch06"><h1>第 6 章：APRS 网关、信令解码、媒体保姆与 ESP-NOW 直通</h1>
+<hr>
+<h2>1. 可选扩展模块按需启用原则</h2>
+<p>为了降低闲置内存与 CPU 占用，<strong>APRS、信令解码（CW/MDC1200/DTMF/CTCSS）、媒体/保姆、串口/GPS</strong> 默认均为全局关闭。</p>
+<p>请在 Web 概览页（<code>/</code>）底部的 <strong>扩展功能模块开关</strong> 中按需勾选，勾选后对应菜单立即出现在左侧导航栏。</p>
+<hr>
+<h2>2. APRS 位置上报、AFSK 射频与 6 向 iGate 网关</h2>
+<p>进入 <code>/aprs</code>（注意：<strong>APRS 拥有独立的呼号设置</strong>，不强制与 NRL/DMR 相同）：</p>
+<h3>2.1 新手入门：发送你的第一个 APRS 位置信标</h3>
+<ol>
+<li>开启 <strong>APRS 总开关</strong> 与 <strong>APRS-IS 网络</strong>；</li>
+<li>填入呼号（如 <code>BG4XYZ-7</code>），密码自动按标准算法生成无需手动算；</li>
+<li>若未接 GPS 模块，填入本地默认经纬度并勾选 <strong>无 GPS 时允许固定信标</strong>；</li>
+<li>点击 <strong>保存</strong> 并点击 <strong>立即发信标</strong>，几秒后即可在 <code>aprs.fi</code> 地图上看到自己的电台图标！</li>
+</ol>
+<h3>2.2 专家指南：APRS 6 向转发矩阵与 RF/VOX 独立发射</h3>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid 架构/流程图</div><pre class="mermaid-src">flowchart LR
+    RF[&quot;电台射频 AFSK&lt;br/&gt;(Mic RX / Speaker TX)&quot;]
+    IS[&quot;APRS-IS 互联网&lt;br/&gt;(TCP:14580 / 支持 4G)&quot;]
+    NRL[&quot;NRL 语音网络&lt;br/&gt;(音频通道 AFSK)&quot;]
+
+    RF &lt;--&gt;|&quot;RF↔IS (iGate 上行/下行)&quot;| IS
+    NRL &lt;--&gt;|&quot;NRL↔IS&quot;| IS
+    RF &lt;--&gt;|&quot;RF↔NRL (纯音频跨网)&quot;| NRL</pre></div>
+<ul>
+<li><strong>独立目标手动发信标 / 发消息</strong>：支持按目标独立触发 <strong>仅发到扬声器射频（RF AFSK）</strong> 或 <strong>仅发到 NRL 网络</strong>（或经 APRS-IS），调试射频链路互不干扰！</li>
+<li><strong>VOX 模式射频发射 AFSK</strong>：启用射频转发/发射时，固件自动拉高 PTT 并在前导区输出稳定 AFSK 同步旗标（Flags），即使外接电台处于 VOX 声控模式也能可靠触发发射，不会把前半截数据包吞掉。</li>
+<li><strong>防环路要点</strong>：</li>
+<li>固件已自动校验自发呼号过滤，但仍建议仅开启你真实需要的转发方向；</li>
+<li>启用 <code>APRS-IS → RF</code> 下行网关时，请先确认 <code>RF 发射 (AFSK)</code> 总开关已打开，且电台已设好目标 APRS 频点（如 <code>144.640 MHz</code>）。</li>
+<li><strong>依赖关系提醒</strong>：<code>NRL 网络发射/接收</code> 依赖 NRL 主通联模式；<code>APRS-IS</code> 支持 Wi-Fi 与 <code>gezipai_4g</code> 4G TCP 直连！</li>
+</ul>
+<hr>
+<h2>3. 信令与莫尔斯电码（CW / MDC1200 / DTMF / CTCSS）</h2>
+<p>进入 <code>/signaling</code>（适用于支持的带屏/S3/S31 板卡）：</p>
+<ul>
+<li><strong>四合一实时解码</strong>：可分别独立选择从 <strong>本地麦克风/电台</strong> 或 <strong>NRL 下行语音</strong> 解码 CW 莫尔斯电码、MDC1200 尾音身份、DTMF 按键音和标准 CTCSS 亚音频率（并在带屏板卡屏幕上实时滚动展示）。</li>
+<li><strong>尾音编码发送</strong>：支持在本地松开 PTT 后向 NRL 附加 MDC1200/DTMF 尾音，或在 NRL 语音结束后向本地扬声器/电台附加尾音。</li>
+<li>莫尔斯练习与详细说明参见 <a href="../cw_guide.md">cw_guide.md</a>。</li>
+</ul>
+<hr>
+<h2>4. ESP-NOW 脱网直通对讲（无需路由器、无需服务器）</h2>
+<ul>
+<li><strong>工作原理</strong>：利用 ESP32 Wi-Fi 底层无线帧直接广播语音，两台同频段/同信道设备在户外、地下车库或应急断网环境下开机即通。</li>
+<li><strong>双码率自适应</strong>：发送端可选 G.711（8 kHz）或 Opus（16 kHz），接收端自动识别，且可与常规 NRL 语音并行守听。</li>
+<li><strong>信道小贴士（专家）</strong>：ESP-NOW 收发共用 Wi-Fi 射频信道；当两台设备都没连路由器时默认同在 AP 信道可直接互通；带屏板卡顶部 Wi-Fi 数值后的数字（如 <code>-55dB 9</code> 中的 <code>9</code>）即为当前信道号。</li>
+</ul>
+<hr>
+<h2>5. 媒体播放器、网络收音机与“保姆”定时信标</h2>
+<p>进入 <code>/media</code>（完整功能主要面向 ESP32-S31 等大容量/带 TF 卡板卡，网络电台与定时信标按硬件裁剪）：</p>
+<ul>
+<li><strong>播放目标三档切换（<code>AT+TARGET=LOCAL|NET|BOTH</code>）</strong>：仅本地扬声器播放、仅推流至 NRL 房间（自动静音麦克风），或本地+网络同时输出；</li>
+<li><strong>语音优先打断（AudioFocus）</strong>：一旦有 NRL/DMR/FMO 来话，背景音乐自动暂停让路，通联结束自动恢复；</li>
+<li><strong>定时保姆信标</strong>：按设定分钟间隔定时播报指定 WAV 音频（如中继台整点呼号报时）。</li>
+</ul>
+<hr></section><section class="chapter" id="ch07"><h1>第 7 章：带屏按键操作与串口 / 远程 AT 指令大全</h1>
+<hr>
+<h2>1. 带屏板卡界面解读与实体按键操作</h2>
+<p>以 <code>gezipai</code> / <code>gezipai_4g</code>（240×240 ST7789 彩屏）为例：</p>
+<h3>1.1 主界面元素一览</h3>
+<ul>
+<li><strong>顶部状态栏</strong>：</li>
+<li>最左：Wi-Fi 信号强度与信道（如 <code>-55dB 9</code>），未连路由器时显示 <code>AP &lt;信道&gt;</code>；</li>
+<li>左中（<code>gezipai_4g</code> 专属）：<strong>独立常驻 4G 状态与信号</strong>（<code>4G -71dB</code> 绿/黄/红、<code>4G REG</code>、<code>4G DIAL</code>、<code>4G SIM?</code>、<code>4G ERR</code>、<code>4G OFF</code>）；</li>
+<li>右侧：当前音量百分比 + 电池电量百分比。</li>
+<li><strong>中部核心区</strong>：</li>
+<li>顶部模式状态（<code>NRL STANDBY</code> / <code>DMR ONLINE</code> / <code>FMO</code> / <code>TX</code> / <code>RX</code>）；</li>
+<li>大号呼号显示（待机显示本机呼号，来话时高亮显示对方呼号 + DMR ID / TG）；</li>
+<li>实时网络时间（支持 Wi-Fi SNTP 与 4G LTE <code>+CCLK</code> 自动授时）。</li>
+<li><strong>底部信息栏</strong>：当前活跃 IP（走 4G 时显示 <code>4G 10.x.x.x</code>）、GPS 状态图标与双核 CPU 占用率（<code>core0/core1</code>）。</li>
+</ul>
+<h3>1.2 四键盲操菜单指南</h3>
+<div class="tbl-wrap"><table><thead><tr><th>按键</th><th>主界面功能</th><th>菜单内功能</th></tr></thead><tbody><tr><td><strong><code>BOOT</code>（IO0）</strong></td><td>短按打开配置菜单；开机长按 5 秒清 Wi-Fi</td><td>返回上一级 / 退出菜单</td></tr><tr><td><strong><code>VOL+</code>（4G: IO18 / 普通: IO1）</strong></td><td>增大音量</td><td>向上移动光标</td></tr><tr><td><strong><code>VOL-</code>（4G: IO8 / 普通: IO2）</strong></td><td>减小音量</td><td>向下移动光标</td></tr><tr><td><strong><code>PTT</code>（4G: IO2 / 普通: IO18）</strong></td><td>按住发射（NRL/DMR/FMO 跟随当前模式）</td><td>确认选择 / 切换开关 / 切换 DMR 通话组</td></tr></tbody></table></div>
+<blockquote><strong>DMR 快速切组</strong>：在 DMR 模式下按 <code>BOOT</code> 进入菜单 → 选择 <strong>DMR TG</strong> → 用 <code>VOL+</code>/<code>VOL-</code> 在内置组（<code>TG91</code>/<code>46001</code>/<code>46025</code>/<code>4601</code>）及自定义组间切换 → 按 <code>PTT</code> 生效，无需掏手机！</blockquote>
+<hr>
+<h2>2. 专家控制台：全量 AT 指令速查手册</h2>
+<p>连接设备 USB 串口（<strong>115200 bps, 8N1, CR+LF</strong>），或通过 Web <code>POST /api/at</code>，即可用标准 <code>AT+&lt;CMD&gt;=&lt;VAL&gt;</code> 读写所有参数（查询一律用 <code>=?</code>）。</p>
+<h3>2.1 基础与系统管理</h3>
+<div class="tbl-wrap"><table><thead><tr><th>指令</th><th>示例</th><th>说明</th><th>远程 NRL AT 允许?</th></tr></thead><tbody><tr><td><code>AT</code></td><td><code>AT</code></td><td>列出设备当前支持的全部 AT 指令</td><td>✅</td></tr><tr><td><code>AT+READ=123</code></td><td><code>AT+READ=123</code></td><td>导出全部关键配置快照</td><td>✅</td></tr><tr><td><code>AT+REBOOT=1</code></td><td><code>AT+REBOOT=1</code></td><td>软重启设备</td><td>✅</td></tr><tr><td><code>AT+FACTORY_RESET=1</code></td><td><code>AT+FACTORY_RESET=1</code></td><td>恢复全部出厂默认设置并重启</td><td>❌ <strong>仅本地串口</strong></td></tr></tbody></table></div>
+<h3>2.2 Wi-Fi 与 4G 蜂窝网络</h3>
+<div class="tbl-wrap"><table><thead><tr><th>指令</th><th>示例</th><th>说明</th></tr></thead><tbody><tr><td><code>AT+WIFI_SSID</code> / <code>AT+WIFI_PASS</code></td><td><code>AT+WIFI_SSID=MyWiFi</code></td><td>设置/查询 Wi-Fi 名称与密码</td></tr><tr><td><code>AT+WIFI_EN</code></td><td><code>AT+WIFI_EN=1</code> / <code>0</code></td><td>启用或关闭 Wi-Fi STA</td></tr><tr><td><code>AT+4G</code></td><td><code>AT+4G=?</code> / <code>AT+4G=RECONNECT</code></td><td>查询 4G 完整状态（IP/CSQ/RSSI/运营商/型号/IMEI/ICCID）或立即重拨</td></tr><tr><td><code>AT+4G_EN</code></td><td><code>AT+4G_EN=1</code> / <code>0</code></td><td>启用/关闭板载 ML307R 4G 模组</td></tr><tr><td><code>AT+4G_PREFER_WIFI</code></td><td><code>AT+4G_PREFER_WIFI=1</code> / <code>0</code></td><td><code>1</code>=Wi-Fi 优先（断网切 4G）；<code>0</code>=强制 4G 优先</td></tr><tr><td><code>AT+4G_KEEP_AP</code></td><td><code>AT+4G_KEEP_AP=1</code> / <code>0</code></td><td>纯 4G 在线无 Wi-Fi 时是否保持管理热点</td></tr><tr><td><code>AT+4G_APN</code></td><td><code>AT+4G_APN=ctnet</code> / <code>AUTO</code></td><td>配置自定义 APN 或恢复自动</td></tr><tr><td><code>AT+4G_AT</code></td><td><code>AT+4G_AT=AT+CSQ</code></td><td><strong>仅本地串口</strong>：向 ML307R 模组透传诊断 AT 指令</td></tr></tbody></table></div>
+<h3>2.3 主通联模式、NRL、DMR 与 FMO</h3>
+<div class="tbl-wrap"><table><thead><tr><th>指令</th><th>示例</th><th>说明</th></tr></thead><tbody><tr><td><code>AT+PTT_MODE</code></td><td>`AT+PTT_MODE=NRL\</td><td>DMR\</td><td>FMO\</td><td>ESPNOW`</td><td>切换主通联模式（同时控制 PTT 目标）</td></tr><tr><td><code>AT+CALLSIGN</code> / <code>AT+SSID</code></td><td><code>AT+CALLSIGN=BG4XYZ</code></td><td>设置/查询 NRL 呼号与 SSID</td></tr><tr><td><code>AT+SERVER</code> / <code>AT+PORT</code></td><td><code>AT+SERVER=m.nrlptt.com</code></td><td>设置/查询 NRL 服务器地址与端口</td></tr><tr><td><code>AT+DMR_SERVER</code> / <code>AT+DMR_PASS</code></td><td><code>AT+DMR_SERVER=dmr.nrlptt.com:62031</code></td><td>设置 DMR 服务器与密码</td></tr><tr><td><code>AT+DMR_CALL</code> / <code>AT+DMR_ID</code> / <code>AT+DMR_ESSID</code></td><td><code>AT+DMR_ID=4601234</code></td><td>设置独立 DMR 呼号、7 位 ID 与 2 位 ESSID</td></tr><tr><td><code>AT+DMR_TG</code> / <code>AT+DMR_SLOT</code> / <code>AT+DMR_CC</code></td><td><code>AT+DMR_TG=46001</code>（个呼加 <code>P</code> 如 <code>P4601234</code>）</td><td>设置通话组、时隙（1/2）与色码（1-15）</td></tr><tr><td><code>AT+FMO_BCAST</code></td><td>`AT+FMO_BCAST=ON\</td><td>OFF\</td><td>?`</td><td>开关 FMO-V4 STATION 周期广播</td></tr></tbody></table></div>
+<h3>2.4 音频、APRS、媒体与射频扩展</h3>
+<div class="tbl-wrap"><table><thead><tr><th>指令</th><th>示例</th><th>说明</th></tr></thead><tbody><tr><td><code>AT+MIC_VOL</code> / <code>AT+SPK_VOL</code></td><td><code>AT+SPK_VOL=190</code></td><td>调整麦克风/输出音量</td></tr><tr><td><code>AT+TARGET</code></td><td>`AT+TARGET=LOCAL\</td><td>NET\</td><td>BOTH`</td><td>媒体/保姆音频播放目标</td></tr><tr><td><code>AT+BEACON</code></td><td><code>AT+BEACON=/sdcard/id.wav,30</code> / <code>OFF</code></td><td>设置或关闭定时语音信标</td></tr><tr><td><code>AT+RADIO</code> / <code>AT+RADIO_RXF</code> / <code>AT+RADIO_TXF</code></td><td><code>AT+RADIO_RXF=438.500</code></td><td>仅 <code>bh4tdv_rf</code>：查询/配置内置 SR-110U 射频参数</td></tr><tr><td><code>AT+DMO...</code></td><td><code>AT+DMORSSI</code></td><td>仅 <code>bh4tdv_rf</code>：直通 SR-110U 底层指令</td></tr></tbody></table></div>
+<hr></section><section class="chapter" id="ch08"><h1>第 8 章：故障排障决策树、性能优化与第三方 Web 二次开发</h1>
+<hr>
+<h2>1. 新手排障决策树（按症状 30 秒定位）</h2>
+<div class="mermaid-box"><div class="mermaid-tag">Mermaid 架构/流程图</div><pre class="mermaid-src">flowchart TD
+    S[&quot;遇到问题?&quot;] --&gt; Q1{&quot;设备能正常开机亮屏/亮灯吗?&quot;}
+    Q1 -- &quot;不能&quot; --&gt; F1[&quot;检查 USB 5V 供电线（换粗线）或电池电量；确认刷对了对应板卡固件&quot;]
+    Q1 -- &quot;能&quot; --&gt; Q2{&quot;网络正常吗? (Wi-Fi有IP 或 4G显示 -xxdB)&quot;}
+    Q2 -- &quot;Wi-Fi 连不上&quot; --&gt; F2[&quot;确认是 2.4GHz 热点非 5GHz；长按 BOOT 5 秒重置后走 /setup 重配&quot;]
+    Q2 -- &quot;4G 显示 SIM?/REG/ERR&quot; --&gt; F3[&quot;断电重插 Nano-SIM；检查天线与卡余额；串口看 AT+4G=? 与 AT+4G_AT=AT+CSQ&quot;]
+    Q2 -- &quot;网络正常&quot; --&gt; Q3{&quot;能听到别人讲话吗?&quot;}
+    Q3 -- &quot;听不到&quot; --&gt; F4[&quot;检查当前主模式 (NRL/DMR/FMO) 是否选对；查服务器在线绿点；gezipai_4g 检查耳机口是否误触发静音&quot;]
+    Q3 -- &quot;能听但对方听不到我&quot; --&gt; F5[&quot;进 /audio 看实时电平表说话是否跳动；调大 mic_volume / mic_pcm_gain；检查 PTT 键或电台 SQL 极性&quot;]
+    Q3 -- &quot;都有声但有回声/卡顿&quot; --&gt; F6[&quot;开启 AEC + 200Hz HPF；降低喇叭音量；DMR 确认 RadioID 库未在同步中&quot;]</pre></div>
+<hr>
+<h2>2. 高频疑难杂症 12 问（专家深度解答）</h2>
+<div class="tbl-wrap"><table><thead><tr><th>#</th><th>症状</th><th>根因分析</th><th>解决方案</th></tr></thead><tbody><tr><td>1</td><td><strong>手机连上热点后配置新 Wi-Fi，保存后仍不联网</strong></td><td>旧版本存在热点模式退避计时未清空或密码输入含空格</td><td>升级至 <code>v0.8.130+</code>；核对 2.4GHz 频段；通过串口看 <code>WiFi: last_reason</code>（15=密码错，201=找不到 SSID）</td></tr><tr><td>2</td><td><strong>DMR 模式连不上 BrandMeister（<code>AUTH_FAIL</code>）</strong></td><td>BrandMeister 已弃用公共默认密码，必须使用 SelfCare 独立 Hotspot 密码</td><td>登录 BM SelfCare 设 Hotspot Security 密码，填入 Web <code>/dmr</code> 对应服务器条目并保存</td></tr><tr><td>3</td><td><strong>DMR 语音期间 SPI 屏幕冻屏但声音还在</strong></td><td>旧版把 SPI LCD DMA 显存放在 PSRAM，高并发语音+Flash 写入时发生 Octal PSRAM/Cache 总线争抢</td><td><code>v0.8.132+</code> 已将 SPI LCD 显存迁回内部 DMA SRAM（11.25 KB）并降频至 40 MHz + 缓存延迟落盘，彻底根治</td></tr><tr><td>4</td><td><strong>DMR 来话只显示 <code>ID 460xxxx</code> 不显示呼号</strong></td><td>本地尚未下载 RadioID 离线目录</td><td>在 Web <code>/dmr</code> 点击 <strong>更新中国区呼号库</strong>（约数秒完成，自动存 LittleFS）</td></tr><tr><td>5</td><td><strong>开启 APRS 射频转发后 NRL 断网</strong></td><td>旧版本 APRS 高频任务/锁争抢导致网络心跳超时</td><td>升级至 <code>v0.8.130+</code>；同时按需只开启真实使用的转发方向</td></tr><tr><td>6</td><td><strong>2900W 离线按 Loop 键无声音</strong></td><td>旧固件需先连网启动音频桥接</td><td><code>v0.8.120+</code> 已改为完全不依赖网络，上电即可按 <code>IO1</code> 直接测试 ADC→DAC 环回</td></tr><tr><td>7</td><td><strong><code>gezipai_4g</code> 找不到 4G 或 <code>4G ERR</code></strong></td><td>刷错了普通 <code>gezipai</code> 固件（缺少 ML307R 驱动与引脚定义），或模组电源/SIM 异常</td><td>务必刷写 <strong><code>gezipai_4g</code></strong> 专用固件；串口执行 <code>AT+4G=?</code> 核验 <code>MODEL=ML307R</code></td></tr><tr><td>8</td><td><strong><code>gezipai_4g</code> 插入 3.5mm 耳机后外放依然出声</strong></td><td>耳机插头未完全插到底导致 <code>GPIO16</code> 检测触点未拉低</td><td>确认插到底；串口观察 <code>IO: earphone inserted -&gt; speaker PA muted</code> 日志</td></tr><tr><td>9</td><td><strong>外接电台一直处于长发或完全不发射</strong></td><td>电台 SQL 有效电平（高/低）与固件配置相反</td><td>进入 Web <code>/audio</code> 翻转 <code>SQL1</code>/<code>SQL2</code> 或 <code>PTT2</code> 有效电平即可实时生效</td></tr><tr><td>10</td><td><strong>开启多个功能后内部堆内存（Heap）紧张</strong></td><td>TLS/MQTT、FMO、DMR、ESP-SR 均为内存大户</td><td>善用概览页的 <strong>扩展功能模块开关</strong>，不需要的 APRS/信令/媒体保持关闭即可常驻充裕内存</td></tr><tr><td>11</td><td><strong>Web 后台 <code>http://192.168.x.x</code> 偶发打不开</strong></td><td>同时打开太多浏览器标签页耗尽嵌入式 HTTP 的 3 个并发 socket</td><td>关闭多余标签页，或等待几秒 LRU 自动回收旧连接；第三方轮询保持单路串行</td></tr><tr><td>12</td><td><strong>串口查看日志时每次打开串口设备就重启</strong></td><td>串口工具默认拉动了 USB-Serial/JTAG 的 <code>DTR</code>/<code>RTS</code> 线</td><td>在串口助手/Python <code>pyserial</code> 中关闭 <code>DTR=False, RTS=False</code> 再打开端口</td></tr></tbody></table></div>
+<hr>
+<h2>3. 第三方自定义 Web 界面 &amp; 二次开发入口</h2>
+<p>如果你希望打造自己的<strong>俱乐部大屏看板、移动端控制 App、桌面监控工具或 Home Assistant 集成</strong>：</p>
+<ol>
+<li><strong>零门槛直接调设备 HTTP/JSON API</strong>：</li>
+</ol>
+<p>完整接口字段、参数与可直接双击运行的“实时来话大屏看板”单文件代码，请直接查阅 <strong><a href="#api">docs/web-api.md</a></strong>！</p>
+<ol>
+<li><strong>核心开发提示</strong>：</li>
+</ol>
+<ul>
+<li>所有 <code>application/json</code> 响应均已开启 <code>Access-Control-Allow-Origin: *</code>，前端可直连跨域；</li>
+<li>实时来话信息已聚合在 <code>GET /api/status</code> 的 <code>rx</code> 对象中（<code>active</code>, <code>source</code>, <code>callsign</code>, <code>dmr_id</code>, <code>tg_id</code>, <code>slot</code>, <code>codec</code>），1 秒轮询即可；</li>
+<li>设备发现支持 mDNS（<code>http://&lt;呼号&gt;-&lt;ssid&gt;.local</code>）及局域网 UDP 发现。</li>
+</ul>
+<ol>
+<li><strong>固件架构深入参考</strong>：</li>
+</ol>
+<ul>
+<li>系统软件架构：<a href="../architecture.md">architecture.md</a></li>
+<li>FMO 设备证书激活接口：<a href="../fmo-device-activate-api.md">fmo-device-activate-api.md</a></li>
+<li>BH4TDV-RF 射频伴侣说明：<a href="../bh4tdv-rf.md">bh4tdv-rf.md</a></li>
+<li>单元测试指南：<a href="../testing.md">testing.md</a></li>
+</ul>
+<hr></section><section class="chapter" id="api"><h1>NRL-ESP32 HTTP / Web API 参考文档（第三方 Web 界面开发指南）</h1>
+<blockquote><strong>Language / 语言</strong>：<strong>中文</strong> | <a href="#api">English</a><br>适用固件版本：<strong>v0.8.134+</strong><br>目标读者：希望基于 NRL-ESP32 设备开发自定义 Web 控制台、大屏监控面板、移动端伴侣应用或自动化脚本的第三方开发者。</blockquote>
+<hr>
+<h2>1. 快速接入规范</h2>
+<h3>1.1 设备访问地址</h3>
+<div class="tbl-wrap"><table><thead><tr><th>场景</th><th>地址</th><th>说明</th></tr></thead><tbody><tr><td>局域网 IP</td><td><code>http://&lt;STA_IP&gt;</code></td><td>例如 <code>http://192.168.31.210</code></td></tr><tr><td>mDNS 域名</td><td><code>http://&lt;呼号&gt;-&lt;SSID&gt;.local</code></td><td>例如 <code>http://bh4rpn-67.local</code>（小写）</td></tr><tr><td>配网热点 AP</td><td><code>http://192.168.4.1</code></td><td>热点名称通常为 <code>NRL-&lt;呼号&gt;-&lt;后缀&gt;</code></td></tr></tbody></table></div>
+<h3>1.2 嵌入式 HTTP 服务器约束（重要）</h3>
+<p>ESP32 侧使用 <code>esp_http_server</code>（端口 <code>80</code>），第三方界面开发需遵循以下最佳实践：</p>
+<ol>
+<li><strong>并发连接上限</strong>：<code>max_open_sockets = 3</code>（启用了 LRU 自动回收）。请避免同时发起 &gt; 2 个并发长请求，推荐使用串行轮询或合并请求。</li>
+<li><strong>推荐轮询周期</strong>：</li>
+</ol>
+<ul>
+<li>概览 / 实时来话呼号（<code>GET /api/status</code>）：<strong>1000 ms</strong>（通话中可准确捕获来话呼号与 PTT/SQL 状态）。</li>
+<li>麦克风电平表（<code>GET /vox_level</code>）：<strong>100 ~ 150 ms</strong>（仅在打开音频页时开启）。</li>
+<li>APRS / GPS 站点（<code>GET /aprs/stations</code>）：<strong>1500 ~ 3000 ms</strong>。</li>
+<li>DMR / FMO / OTA 详情页：<strong>1500 ~ 3000 ms</strong>。</li>
+</ul>
+<ol>
+<li><strong>CORS 跨域支持</strong>：所有 <code>application/json</code> 响应均自动携带 <code>Access-Control-Allow-Origin: *</code> 和 <code>Cache-Control: no-store</code>。使用 <code>GET</code> 以及 <code>POST</code>（<code>Content-Type: application/x-www-form-urlencoded</code>）属于浏览器“简单请求”，<strong>无需 OPTIONS 预检</strong>即可直接跨域调用。</li>
+<li><strong>表单提交格式</strong>：绝大多数配置写入接口采用标准 <code>application/x-www-form-urlencoded</code>（而非 JSON body），复选框参数通常以 <code>&quot;1&quot;</code> / <code>&quot;0&quot;</code> 表示（部分旧表单使用字段是否存在判断，下文已逐一标明）。</li>
+</ol>
+<hr>
+<h2>2. 系统状态与核心控制 API</h2>
+<h3>2.1 <code>GET /api/status</code> — 设备全局快照与实时来话呼号</h3>
+<p>最核心的只读聚合接口，单次请求返回设备身份、联网状态、4G 蜂窝状态、当前通联模式、实时来话呼号、内存与电量。</p>
+<p><strong>响应示例（HTTP 200 <code>application/json</code>）</strong>：</p>
+<pre class="code-block"><code>{
+  &quot;board&quot;: &quot;GEZIPAI-4G&quot;,
+  &quot;version&quot;: &quot;0.8.133&quot;,
+  &quot;callsign&quot;: &quot;BH4RPN&quot;,
+  &quot;callsign_ssid&quot;: 67,
+  &quot;active_callsign&quot;: &quot;BH4RPN-67&quot;,
+  &quot;ap_ip&quot;: &quot;192.168.4.1&quot;,
+  &quot;ap_active&quot;: false,
+  &quot;ap_ssid&quot;: &quot;NRL-BH4RPN-1DAC&quot;,
+  &quot;sta_ip&quot;: &quot;192.168.31.210&quot;,
+  &quot;sta_connected&quot;: true,
+  &quot;wifi_connected&quot;: true,
+  &quot;wifi_ssid&quot;: &quot;MyWiFi&quot;,
+  &quot;wifi_enabled&quot;: true,
+  &quot;wifi_rssi&quot;: -55,
+  &quot;nrl_linked&quot;: true,
+  &quot;server_host&quot;: &quot;js.nrlptt.com&quot;,
+  &quot;server_port&quot;: 60050,
+  &quot;voice_codec&quot;: &quot;G.711&quot;,
+  &quot;ptt_active&quot;: false,
+  &quot;sql_active&quot;: false,
+  &quot;fmo_enabled&quot;: false,
+  &quot;fmo_connected&quot;: false,
+  &quot;fmo_tx&quot;: false,
+  &quot;fmo_server&quot;: &quot;&quot;,
+  &quot;uptime_s&quot;: 1245,
+  &quot;comm_mode&quot;: &quot;NRL&quot;,
+  &quot;dmr_active&quot;: false,
+  &quot;dmr_connected&quot;: false,
+  &quot;dmr_state&quot;: &quot;IDLE&quot;,
+  &quot;dmr_host&quot;: &quot;dmr.nrlptt.com&quot;,
+  &quot;dmr_tg&quot;: 46001,
+  &quot;dmr_slot&quot;: 2,
+  &quot;dmr_cc&quot;: 1,
+  &quot;rx&quot;: {
+    &quot;active&quot;: true,
+    &quot;source&quot;: &quot;NRL&quot;,
+    &quot;callsign&quot;: &quot;BG4XYZ-7&quot;,
+    &quot;base_callsign&quot;: &quot;BG4XYZ&quot;,
+    &quot;ssid&quot;: 7,
+    &quot;dmr_id&quot;: 4601234,
+    &quot;tg_id&quot;: 0,
+    &quot;slot&quot;: 0,
+    &quot;private_call&quot;: false,
+    &quot;codec&quot;: &quot;G.711&quot;
+  },
+  &quot;heap_free&quot;: 72611,
+  &quot;psram_free&quot;: 2555604,
+  &quot;battery_mv&quot;: 4082,
+  &quot;has_battery&quot;: true,
+  &quot;features&quot;: {
+    &quot;nrl&quot;: true,
+    &quot;dmr&quot;: false,
+    &quot;fmo&quot;: false,
+    &quot;aprs&quot;: false,
+    &quot;signaling&quot;: false,
+    &quot;media&quot;: false,
+    &quot;serial&quot;: false
+  },
+  &quot;cellular&quot;: {
+    &quot;supported&quot;: true,
+    &quot;enabled&quot;: true,
+    &quot;connected&quot;: true,
+    &quot;sim_ready&quot;: true,
+    &quot;registered&quot;: true,
+    &quot;state&quot;: &quot;ONLINE&quot;,
+    &quot;csq&quot;: 21,
+    &quot;rssi_dbm&quot;: -71,
+    &quot;ip&quot;: &quot;10.23.138.63&quot;,
+    &quot;operator&quot;: &quot;CHN-CT&quot;,
+    &quot;model&quot;: &quot;ML307R&quot;,
+    &quot;imei&quot;: &quot;867272084340642&quot;,
+    &quot;iccid&quot;: &quot;89860320040254073927&quot;,
+    &quot;apn&quot;: &quot;&quot;,
+    &quot;prefer_wifi&quot;: true,
+    &quot;keep_ap_on_4g&quot;: true,
+    &quot;reconnects&quot;: 0
+  }
+}</code></pre>
+<h4><code>rx</code> 实时来话对象字段说明</h4>
+<div class="tbl-wrap"><table><thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead><tbody><tr><td><code>active</code></td><td>boolean</td><td><code>true</code> = 当前正在接收来话；<code>false</code> = 当前守听空闲（其余字段保留最近一次来话者信息）</td></tr><tr><td><code>source</code></td><td>string</td><td>语音来源：<code>&quot;NRL&quot;</code> / <code>&quot;DMR&quot;</code> / <code>&quot;FMO&quot;</code> / <code>&quot;ESPNOW&quot;</code> / <code>&quot;&quot;</code></td></tr><tr><td><code>callsign</code></td><td>string</td><td>完整显示呼号（NRL 带 <code>-SSID</code>；DMR 为 RadioID 解析出的呼号或 <code>&quot;ID &lt;数字&gt;&quot;</code>）</td></tr><tr><td><code>base_callsign</code></td><td>string</td><td>基础呼号（不含 SSID）</td></tr><tr><td><code>ssid</code></td><td>number</td><td>NRL 呼号 SSID（0-255，非 NRL 为 0）</td></tr><tr><td><code>dmr_id</code></td><td>number</td><td>来话者 DMR ID（DMR 源或 NRL 头中携带时非 0）</td></tr><tr><td><code>tg_id</code></td><td>number</td><td>DMR 通话组或个呼目标 ID（非 DMR 为 0）</td></tr><tr><td><code>slot</code></td><td>number</td><td>DMR 时隙 <code>1</code> 或 <code>2</code>（非 DMR 为 0）</td></tr><tr><td><code>private_call</code></td><td>boolean</td><td>DMR 是否为个呼</td></tr><tr><td><code>codec</code></td><td>string</td><td>接收声码器：<code>&quot;G.711&quot;</code> / <code>&quot;Opus&quot;</code> / <code>&quot;AMBE&quot;</code> 等</td></tr></tbody></table></div>
+<blockquote><strong>说明</strong>：<code>cellular</code> 对象仅在带 4G 模组的板卡（如 <code>gezipai_4g</code>）上出现。</blockquote>
+<hr>
+<h3>2.2 <code>GET /ping</code> — 存活探针</h3>
+<p>返回 <code>200 OK</code>，<code>text/plain</code> 内容 <code>&quot;ok&quot;</code>，用于重启后重连检测。</p>
+<h3>2.3 <code>POST /api/comm_mode</code> — 切换主通联模式（三选一互斥）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>参数</th><th>必填</th><th>取值</th></tr></thead><tbody><tr><td><code>mode</code></td><td>是</td><td><code>nrl</code> \</td><td><code>dmr</code> \</td><td><code>fmo</code></td></tr></tbody></table></div>
+<p><strong>响应</strong>：<code>{&quot;ok&quot;:true,&quot;comm_mode&quot;:&quot;DMR&quot;}</code></p>
+<h3>2.4 <code>POST /api/features</code> — 开关扩展功能模块</h3>
+<div class="tbl-wrap"><table><thead><tr><th>参数</th><th>必填</th><th>取值</th></tr></thead><tbody><tr><td><code>feature</code></td><td>是</td><td><code>aprs</code> \</td><td><code>signaling</code> \</td><td><code>media</code> \</td><td><code>serial</code></td></tr><tr><td><code>enabled</code></td><td>是</td><td><code>1</code> / <code>true</code> 或 <code>0</code> / <code>false</code></td></tr></tbody></table></div>
+<p><strong>响应</strong>：<code>{&quot;ok&quot;:true,&quot;feature&quot;:&quot;aprs&quot;,&quot;enabled&quot;:true}</code></p>
+<h3>2.5 <code>POST /api/system</code> — 系统控制</h3>
+<div class="tbl-wrap"><table><thead><tr><th>参数 <code>action</code></th><th>行为</th></tr></thead><tbody><tr><td><code>reboot</code></td><td>500 ms 后软重启设备</td></tr><tr><td><code>reset_net</code></td><td>清除已保存 Wi-Fi 配置并重启回到配网 AP 模式</td></tr><tr><td><code>factory_reset</code></td><td>恢复全部出厂默认配置并重启</td></tr></tbody></table></div>
+<p><strong>响应</strong>：<code>{&quot;ok&quot;:true,&quot;action&quot;:&quot;reboot&quot;}</code></p>
+<h3>2.6 <code>POST /api/at</code> — 执行本地 AT 指令</h3>
+<p>向设备内置 AT 引擎发送一条指令（适合高级调试与自动化）。</p>
+<ul>
+<li>请求参数：<code>cmd</code>（如 <code>AT+4G=?</code>、<code>AT+READ=123</code>）</li>
+<li>响应：<code>200 OK</code>（<code>text/plain</code> 返回 AT 应答原文；非法命令返回 <code>ERR: invalid AT command</code>）</li>
+</ul>
+<blockquote><strong>安全注意</strong>：<code>AT+FACTORY_RESET</code> 和 <code>AT+4G_AT</code> 等高危底层指令受限于仅本地串口可用。</blockquote>
+<hr>
+<h2>3. 网络与 4G 蜂窝 API</h2>
+<h3>3.1 <code>GET /scan</code> — 扫描周边 Wi-Fi 热点</h3>
+<p><strong>响应</strong>：JSON 数组</p>
+<pre class="code-block"><code>[
+  {&quot;ssid&quot;:&quot;HomeWiFi&quot;,&quot;rssi&quot;:-52,&quot;channel&quot;:6,&quot;auth&quot;:&quot;WPA2-PSK&quot;,&quot;open&quot;:false}
+]</code></pre>
+<h3>3.2 <code>POST /save_wifi</code> — 保存 Wi-Fi / 静态 IP / 配网向导参数</h3>
+<p>支持两种调用模式：</p>
+<ul>
+<li><strong>添加/连接热点</strong>：<code>wifi_ssid</code>、<code>wifi_password</code>（可选同时携带首次配网的 <code>server_host</code>、<code>server_port</code>、<code>callsign</code>、<code>callsign_ssid</code>）</li>
+<li><strong>管理已保存热点（最多 5 个）</strong>：<code>wifi_profile_action</code>（<code>delete</code> / <code>up</code> / <code>down</code>）+ <code>wifi_profile_index</code>（<code>0..4</code>）</li>
+<li><strong>静态 IP 配置</strong>：<code>wifi_dhcp</code>（<code>&quot;1&quot;</code>/<code>&quot;0&quot;</code>）、<code>wifi_ip</code>、<code>wifi_mask</code>、<code>wifi_gateway</code>、<code>wifi_dns</code></li>
+<li><strong>Wi-Fi 总开关</strong>：<code>wifi_enabled</code>（<code>&quot;1&quot;</code>/<code>&quot;0&quot;</code>）</li>
+<li>加参数 <code>ajax=1</code> 返回 JSON <code>{&quot;ok&quot;:true,...}</code>，否则返回 HTML 页面。</li>
+</ul>
+<h3>3.3 <code>POST /save_4g</code> — 4G 蜂窝配置与重拨（仅 4G 板卡）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>参数</th><th>说明</th></tr></thead><tbody><tr><td><code>action=reconnect</code></td><td>立即触发 4G 模组重新拨号激活，返回 <code>{&quot;ok&quot;:true,&quot;action&quot;:&quot;reconnect&quot;}</code></td></tr><tr><td><code>cellular_enabled</code></td><td><code>&quot;1&quot;</code> / <code>&quot;0&quot;</code>，启用/关闭板载 ML307R 模组</td></tr><tr><td><code>cellular_prefer_wifi</code></td><td><code>&quot;1&quot;</code> = Wi-Fi 与 4G 同时在线时优先走 Wi-Fi；<code>&quot;0&quot;</code> = 优先走 4G</td></tr><tr><td><code>cellular_keep_ap</code></td><td><code>&quot;1&quot;</code> = 纯 4G 在线无 Wi-Fi 时保持管理热点开启</td></tr><tr><td><code>cellular_apn</code></td><td>自定义 APN（留空 = 运营商自动识别）</td></tr></tbody></table></div>
+<hr>
+<h2>4. NRL 通联与服务器列表 API</h2>
+<h3>4.1 <code>GET /nrl/servers</code> — 获取可用 NRL 服务器列表</h3>
+<p>返回内置与云端同步的 NRL 互联服务器 JSON 数组（名称、域名/IP、端口等）。</p>
+<h3>4.2 <code>GET /nrl/servers/refresh</code> — 强制从云端刷新服务器列表</h3>
+<h3>4.3 <code>POST /nrl/servers</code> — 保存自定义服务器列表（JSON body）</h3>
+<h3>4.4 <code>POST /save_nrl</code> — 保存 NRL 与音频参数（支持单字段局部提交）</h3>
+<p>携带 <code>ajax=1</code> 时返回 JSON <code>{&quot;ok&quot;:true,&quot;saved&quot;:...}</code>。</p>
+<p><strong>NRL 常用字段</strong>：</p>
+<div class="tbl-wrap"><table><thead><tr><th>字段</th><th>取值范围 / 说明</th></tr></thead><tbody><tr><td><code>server_host</code></td><td>域名或 IPv4（如 <code>m.nrlptt.com</code>）</td></tr><tr><td><code>server_port</code></td><td><code>1..65535</code>（默认 <code>60050</code>）</td></tr><tr><td><code>callsign</code></td><td>合法业余呼号（4-6 位字母数字且含至少 1 位数字）</td></tr><tr><td><code>callsign_ssid</code></td><td><code>0..255</code></td></tr><tr><td><code>channel</code></td><td><code>0..7</code></td></tr><tr><td><code>voice_codec</code></td><td><code>0</code> = G.711 A-law，<code>1</code> = Opus</td></tr><tr><td><code>voice_payload_bytes</code></td><td><code>160..500</code>（G.711 打包长度）</td></tr><tr><td><code>ptt_timeout</code></td><td><code>5..3600</code> 秒</td></tr><tr><td><code>tail_suppress_ms</code></td><td><code>0..5000</code> 毫秒（尾音抑制）</td></tr></tbody></table></div>
+<p><strong>音频 / VOX / 硬件极性字段（同走 <code>/save_nrl</code>）</strong>：</p>
+<div class="tbl-wrap"><table><thead><tr><th>字段</th><th>说明</th></tr></thead><tbody><tr><td><code>mic_volume</code></td><td><code>0..255</code>（ES8311 REG17 / Codec 麦克风音量）</td></tr><tr><td><code>mic_pcm_gain</code></td><td><code>0.1..5.0</code>（软件 PCM 增益倍率）</td></tr><tr><td><code>line_out_volume</code></td><td><code>0..255</code>（扬声器/线路输出音量）</td></tr><tr><td><code>aec_enabled</code> / <code>aec_reference_source</code></td><td>回声消除开关（<code>0</code>=网络下行参考，<code>1</code>=双麦参考）</td></tr><tr><td><code>ai_noise_enabled</code> / <code>mic_hpf_enabled</code></td><td>AI 降噪（NSNET2）/ 200 Hz 软件高通</td></tr><tr><td><code>vox_enabled</code> / <code>vox_open_db</code> / <code>vox_close_db</code> / <code>vox_attack_ms</code> / <code>vox_hang_ms</code></td><td>声控发射参数</td></tr><tr><td><code>sql1_active_level</code> / <code>sql2_active_level</code> / <code>ptt2_active_level</code> / <code>ptt_output_select</code></td><td>外接电台 SQL/PTT 极性与输出选择</td></tr><tr><td><code>battery_actual_mv</code> / <code>battery_cal_milli</code></td><td>电池电压实测校准（仅带电池检测板卡）</td></tr><tr><td><code>audio_reset_defaults=1</code></td><td>一键恢复音频出厂默认值</td></tr></tbody></table></div>
+<hr>
+<h2>5. DMR 通联与 RadioID 呼号库 API</h2>
+<h3>5.1 <code>GET /dmr/status</code> — DMR 完整状态、预设列表与编解码耗时</h3>
+<p>返回包含 <code>active</code>、<code>connected</code>、<code>receiving</code>、<code>transmitting</code>、<code>state</code>、<code>repeater_id</code>、<code>rx_src_id</code>、<code>rx_callsign</code>、<code>rx_dst_id</code>、<code>rx_slot</code>、<code>rx_private</code>、<code>rx_frames</code>、<code>tx_frames</code>、<code>rx_lost</code>、<code>enc_last_us</code>、<code>dec_last_us</code>、<code>config</code>、<code>servers[]</code>、<code>tgs[]</code>、<code>directory</code> 的完整 JSON。</p>
+<h3>5.2 <code>POST /dmr/config</code> — 保存 DMR 参数</h3>
+<p>字段：<code>callsign</code>、<code>host</code>、<code>port</code>、<code>password</code>、<code>dmr_id</code>、<code>essid</code>（<code>0..99</code>）、<code>tg_id</code>、<code>private_call</code>（<code>0</code>/<code>1</code>）、<code>slot</code>（<code>1</code>/<code>2</code>）、<code>color_code</code>（<code>1..15</code>）、<code>rx_freq_hz</code>、<code>tx_freq_hz</code>、<code>options</code>、<code>open_quant</code>（<code>0</code>/<code>1</code>）、<code>ns_enabled</code>（<code>0</code>/<code>1</code>）。</p>
+<h3>5.3 <code>POST /dmr/presets</code> — 管理服务器与通话组预设</h3>
+<ul>
+<li>服务器预设：<code>kind=server</code>，<code>action=add</code>（<code>name</code>, <code>host</code>, <code>port</code>, <code>password</code>）或 <code>action=select|remove</code>（<code>index</code>）</li>
+<li>通话组预设：<code>kind=tg</code>，<code>action=add</code>（<code>tg_id</code>, <code>private_call</code>, <code>name</code>）或 <code>action=remove</code>（<code>index</code>）</li>
+</ul>
+<h3>5.4 <code>POST /dmr/ptt</code> — 网页 PTT / TG4000 断组</h3>
+<ul>
+<li><code>action=tg4000</code>：发送 TG4000 断开当前动态组</li>
+<li><code>ptt=1</code> / <code>ptt=0</code>：按下/松开软 PTT</li>
+</ul>
+<h3>5.5 <code>POST /dmr/dir/update</code> &amp; <code>GET /dmr/dir/lookup?id=&lt;dmr_id&gt;</code> — RadioID 呼号库</h3>
+<ul>
+<li>更新库：<code>scope=cn</code>（仅中国 460xxxx）或 <code>scope=asia</code>（亚洲区），<code>action=clear</code> 清空本地库</li>
+<li>查询呼号：<code>GET /dmr/dir/lookup?id=4600001</code> → <code>{&quot;ok&quot;:true,&quot;id&quot;:4600001,&quot;callsign&quot;:&quot;...&quot;}</code></li>
+</ul>
+<hr>
+<h2>6. FMO-V4 API</h2>
+<div class="tbl-wrap"><table><thead><tr><th>接口</th><th>方法</th><th>说明</th></tr></thead><tbody><tr><td><code>/fmo/status</code></td><td><code>GET</code></td><td>返回 FMO 联机状态、证书状态、发现的服务器列表、成员列表、当前来话者、QSO 状态、广播状态</td></tr><tr><td><code>/fmo/config</code></td><td><code>POST</code></td><td>选择服务器（<code>server_index</code>）、自有服务器直连（<code>own_host</code>/<code>own_port</code>）、服务器广播与信标配置</td></tr><tr><td><code>/fmo/qso</code></td><td><code>POST</code></td><td>呼叫/应答/挂断 FMO 点对点 QSO</td></tr><tr><td><code>/fmo/favorites</code></td><td><code>GET</code>/<code>POST</code></td><td>读写收藏的 FMO 服务器</td></tr><tr><td><code>/fmo/activate</code></td><td><code>POST</code></td><td>设备证书在线激活（详见 <a href="fmo-device-activate-api.md">fmo-device-activate-api.md</a>）</td></tr><tr><td><code>/fmo/cert/user</code> <code>/intermediate</code> <code>/devicekey</code></td><td><code>POST</code></td><td>上传 PEM 证书/密钥</td></tr></tbody></table></div>
+<hr>
+<h2>7. 音频实时电平、APRS、信令、媒体、串口、射频与 OTA API</h2>
+<div class="tbl-wrap"><table><thead><tr><th>模块</th><th>接口</th><th>方法</th><th>说明</th></tr></thead><tbody><tr><td><strong>实时电平</strong></td><td><code>/vox_level</code></td><td><code>GET</code></td><td>返回 <code>meter_db</code>、<code>peak_db</code>、<code>aes17_db</code>、<code>vox_active</code> 等实时麦克风电平（供电平条 10 Hz 刷新）</td></tr><tr><td><strong>APRS</strong></td><td><code>/aprs/stations</code></td><td><code>GET</code></td><td>返回已听到的 APRS 电台列表、本机 GPS 定位/卫星颗数与 APRS-IS 登录/验证状态</td></tr><tr><td><strong>APRS</strong></td><td><code>/save_aprs</code></td><td><code>POST</code></td><td>保存 APRS 开关、呼号、服务器、转发网关矩阵、固定坐标，或发送手动消息（<code>aprs_msg_dest</code>/<code>aprs_msg_text</code>）及手动发信标</td></tr><tr><td><strong>信令</strong></td><td><code>/save_signaling</code></td><td><code>POST</code></td><td>配置 CW / MDC1200 / DTMF / CTCSS 解码与尾音编码</td></tr><tr><td><strong>媒体/保姆</strong></td><td><code>/save_media</code> &amp; <code>/media/playlist</code></td><td><code>POST</code></td><td>音乐播放目标、网络电台收藏、SMB、定时信标、播放/暂停/切歌（`action=snapshot</td><td>status</td><td>play</td><td>pause</td><td>next</td><td>prev`）</td></tr><tr><td><strong>串口/GPS</strong></td><td><code>/save_serial</code></td><td><code>POST</code></td><td>配置 UART1（SCI 透传）与 UART2（GPS NMEA）引脚/波特率</td></tr><tr><td><strong>射频模块</strong></td><td><code>/radio/status</code> &amp; <code>/save_radio</code></td><td><code>GET</code>/<code>POST</code></td><td>仅 <code>bh4tdv_rf</code>：读取/配置 SR-110U 频点、亚音、静噪、功率、RSSI</td></tr><tr><td><strong>传感器</strong></td><td><code>/sensors/status</code> &amp; <code>/sensors/i2c-scan</code></td><td><code>GET</code>/<code>POST</code></td><td>仅 <code>bh4tdv_rf</code>：AHT20 温湿度、磁罗盘与 I2C 总线扫描</td></tr><tr><td><strong>OTA 升级</strong></td><td><code>/ota/status</code></td><td><code>GET</code></td><td>返回当前版本、远端最新版本、下载进度与错误状态</td></tr><tr><td><strong>OTA 升级</strong></td><td><code>/ota/config</code> / <code>/ota/check</code> / <code>/ota/install</code></td><td><code>POST</code></td><td>配置 OTA 地址与令牌、检查更新、安装指定 <code>version</code></td></tr><tr><td><strong>本地刷机</strong></td><td><code>/update</code></td><td><code>POST</code></td><td><code>multipart/form-data</code> 上传 <code>.bin</code> 固件包直刷</td></tr></tbody></table></div>
+<hr>
+<h2>8. 第三方集成示例</h2>
+<h3>8.1 <code>curl</code> 命令行速查</h3>
+<pre class="code-block"><code># 1. 查询全局状态与当前来话呼号
+curl -s http://192.168.31.210/api/status | jq &#x27;{mode: .comm_mode, rx: .rx, cellular: .cellular}&#x27;
+
+# 2. 切换主通联模式为 DMR
+curl -X POST http://192.168.31.210/api/comm_mode -d &quot;mode=dmr&quot;
+
+# 3. 切换 4G 优先（不走 Wi-Fi）
+curl -X POST http://192.168.31.210/save_4g -d &quot;cellular_enabled=1&amp;cellular_prefer_wifi=0&amp;cellular_keep_ap=1&quot;
+
+# 4. 触发软重启
+curl -X POST http://192.168.31.210/api/system -d &quot;action=reboot&quot;</code></pre>
+<h3>8.2 极简第三方“来话大屏看板”（单文件 HTML，直接双击打开可用）</h3>
+<pre class="code-block"><code>&lt;!doctype html&gt;
+&lt;html lang=&quot;zh-CN&quot;&gt;
+&lt;head&gt;
+  &lt;meta charset=&quot;utf-8&quot;&gt;
+  &lt;title&gt;NRL-ESP32 实时来话看板&lt;/title&gt;
+  &lt;style&gt;
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+    .card { width: 380px; padding: 24px; border-radius: 16px; background: #1e293b; border: 2px solid #334155; transition: .2s; }
+    .card.live { border-color: #22c55e; box-shadow: 0 0 24px rgba(34,197,94,.35); }
+    .call { font-size: 42px; font-weight: 800; font-family: monospace; margin: 12px 0; }
+    .meta { color: #94a3b8; font-size: 14px; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;div class=&quot;card&quot; id=&quot;card&quot;&gt;
+    &lt;div id=&quot;state&quot;&gt;守听中...&lt;/div&gt;
+    &lt;div class=&quot;call&quot; id=&quot;call&quot;&gt;--&lt;/div&gt;
+    &lt;div class=&quot;meta&quot; id=&quot;meta&quot;&gt;等待设备连接&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;script&gt;
+    const DEVICE = &#x27;http://192.168.31.210&#x27;; // 改成你的设备 IP 或 .local 域名
+    async function poll() {
+      try {
+        const s = await (await fetch(DEVICE + &#x27;/api/status&#x27;, { cache: &#x27;no-store&#x27; })).json();
+        const rx = s.rx || {};
+        document.getElementById(&#x27;card&#x27;).classList.toggle(&#x27;live&#x27;, !!rx.active);
+        document.getElementById(&#x27;state&#x27;).textContent = rx.active ? &#x27;● 正在来话 (&#x27; + rx.source + &#x27;)&#x27; : &#x27;最近来话 · 本机 &#x27; + s.active_callsign;
+        document.getElementById(&#x27;call&#x27;).textContent = rx.callsign || &#x27;--&#x27;;
+        document.getElementById(&#x27;meta&#x27;).textContent =
+          [rx.source, rx.dmr_id ? &#x27;ID &#x27; + rx.dmr_id : &#x27;&#x27;, rx.tg_id ? &#x27;TG &#x27; + rx.tg_id : &#x27;&#x27;, rx.codec].filter(Boolean).join(&#x27; · &#x27;) || (&#x27;模式: &#x27; + s.comm_mode);
+      } catch (e) {
+        document.getElementById(&#x27;meta&#x27;).textContent = &#x27;连接失败: &#x27; + e.message;
+      }
+    }
+    poll();
+    setInterval(poll, 1000);
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></section>
+  </main>
+</div>
+</body>
+</html>

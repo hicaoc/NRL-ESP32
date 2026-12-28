@@ -318,6 +318,9 @@ private:
         httpd_resp_set_status(req, status);
         if (ct != nullptr && *ct != '\0') {
             httpd_resp_set_type(req, ct);
+            if (strncmp(ct, "application/json", 16) == 0) {
+                httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+            }
         }
         httpd_resp_send(req, body_text, body_len);
     }
@@ -4325,6 +4328,117 @@ static esp_err_t handleApiStatus(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "dmr_tg", static_cast<double>(dmr_cfg.tg_id));
     cJSON_AddNumberToObject(root, "dmr_slot", static_cast<double>(dmr_cfg.slot));
     cJSON_AddNumberToObject(root, "dmr_cc", static_cast<double>(dmr_cfg.color_code));
+
+    // Unified live / last-heard caller telemetry across DMR, FMO, ESP-NOW, and NRL.
+    {
+        bool rx_active = false;
+        const char *rx_source = "";
+        char rx_call[32] = "";
+        char rx_base[24] = "";
+        unsigned rx_ssid = 0u;
+        uint32_t rx_dmr_id = 0u;
+        uint32_t rx_tg_id = 0u;
+        uint8_t rx_slot = 0u;
+        bool rx_private = false;
+        char rx_codec[16] = "";
+
+        char nrl_cs[16] = "";
+        unsigned nrl_ssid = 0u;
+        const bool nrl_rx = NRLAudioBridge_GetRemoteCaller(nrl_cs, sizeof(nrl_cs), &nrl_ssid);
+        const uint32_t nrl_dmr_id = NRLAudioBridge_GetRemoteDmrId();
+        const bool espnow_rx = ESPNOW_LINK_IsReceiving();
+        char espnow_peer[24] = "";
+        ESPNOW_LINK_GetLastPeer(espnow_peer, sizeof(espnow_peer));
+
+        if (dmr_st.receiving) {
+            rx_active = true;
+            rx_source = "DMR";
+            rx_dmr_id = dmr_st.rx_src_id;
+            rx_tg_id = dmr_st.rx_dst_id;
+            rx_slot = dmr_st.rx_slot;
+            rx_private = dmr_st.rx_private;
+            snprintf(rx_codec, sizeof(rx_codec), "AMBE");
+            if (dmr_st.rx_callsign[0] != '\0') {
+                snprintf(rx_call, sizeof(rx_call), "%s", dmr_st.rx_callsign);
+                snprintf(rx_base, sizeof(rx_base), "%s", dmr_st.rx_callsign);
+            } else if (dmr_st.rx_src_id != 0u) {
+                snprintf(rx_call, sizeof(rx_call), "ID %lu", static_cast<unsigned long>(dmr_st.rx_src_id));
+            }
+        } else if (fmo_st.receiving) {
+            rx_active = true;
+            rx_source = "FMO";
+            snprintf(rx_call, sizeof(rx_call), "%s", fmo_st.voice_callsign);
+            snprintf(rx_base, sizeof(rx_base), "%s", fmo_st.voice_callsign);
+            snprintf(rx_codec, sizeof(rx_codec), "%s",
+                     fmo_st.voice_codec[0] != '\0' ? fmo_st.voice_codec : "Opus");
+        } else if (espnow_rx) {
+            rx_active = true;
+            rx_source = "ESPNOW";
+            snprintf(rx_call, sizeof(rx_call), "%s", espnow_peer);
+            snprintf(rx_base, sizeof(rx_base), "%s", espnow_peer);
+            snprintf(rx_codec, sizeof(rx_codec), "%s",
+                     ESPNOW_LINK_GetRxCodec() == 1u ? "Opus" : "G.711");
+        } else if (nrl_rx) {
+            rx_active = true;
+            rx_source = "NRL";
+            rx_ssid = nrl_ssid;
+            rx_dmr_id = nrl_dmr_id;
+            snprintf(rx_base, sizeof(rx_base), "%s", nrl_cs);
+            if (nrl_cs[0] != '\0') {
+                snprintf(rx_call, sizeof(rx_call), "%s-%u", nrl_cs, nrl_ssid);
+            }
+            snprintf(rx_codec, sizeof(rx_codec), "%s",
+                     NRLAudioBridge_GetRxCodec() == 1u ? "Opus" : "G.711");
+        } else {
+            // Idle: expose the last heard caller for the active mode.
+            const CommMode cm_rx = COMM_MODE_Get();
+            if (cm_rx == COMM_MODE_DMR && (dmr_st.rx_callsign[0] != '\0' || dmr_st.rx_src_id != 0u)) {
+                rx_source = "DMR";
+                rx_dmr_id = dmr_st.rx_src_id;
+                rx_tg_id = dmr_st.rx_dst_id;
+                rx_slot = dmr_st.rx_slot;
+                rx_private = dmr_st.rx_private;
+                snprintf(rx_codec, sizeof(rx_codec), "AMBE");
+                if (dmr_st.rx_callsign[0] != '\0') {
+                    snprintf(rx_call, sizeof(rx_call), "%s", dmr_st.rx_callsign);
+                    snprintf(rx_base, sizeof(rx_base), "%s", dmr_st.rx_callsign);
+                } else {
+                    snprintf(rx_call, sizeof(rx_call), "ID %lu", static_cast<unsigned long>(dmr_st.rx_src_id));
+                }
+            } else if (cm_rx == COMM_MODE_FMO && fmo_st.voice_callsign[0] != '\0') {
+                rx_source = "FMO";
+                snprintf(rx_call, sizeof(rx_call), "%s", fmo_st.voice_callsign);
+                snprintf(rx_base, sizeof(rx_base), "%s", fmo_st.voice_callsign);
+                snprintf(rx_codec, sizeof(rx_codec), "%s", fmo_st.voice_codec);
+            } else if (nrl_cs[0] != '\0') {
+                rx_source = "NRL";
+                rx_ssid = nrl_ssid;
+                rx_dmr_id = nrl_dmr_id;
+                snprintf(rx_base, sizeof(rx_base), "%s", nrl_cs);
+                snprintf(rx_call, sizeof(rx_call), "%s-%u", nrl_cs, nrl_ssid);
+                snprintf(rx_codec, sizeof(rx_codec), "%s",
+                         NRLAudioBridge_GetRxCodec() == 1u ? "Opus" : "G.711");
+            } else if (espnow_peer[0] != '\0') {
+                rx_source = "ESPNOW";
+                snprintf(rx_call, sizeof(rx_call), "%s", espnow_peer);
+                snprintf(rx_base, sizeof(rx_base), "%s", espnow_peer);
+            }
+        }
+
+        cJSON *rx = cJSON_AddObjectToObject(root, "rx");
+        if (rx != nullptr) {
+            cJSON_AddBoolToObject(rx, "active", rx_active);
+            cJSON_AddStringToObject(rx, "source", rx_source);
+            cJSON_AddStringToObject(rx, "callsign", rx_call);
+            cJSON_AddStringToObject(rx, "base_callsign", rx_base);
+            cJSON_AddNumberToObject(rx, "ssid", static_cast<double>(rx_ssid));
+            cJSON_AddNumberToObject(rx, "dmr_id", static_cast<double>(rx_dmr_id));
+            cJSON_AddNumberToObject(rx, "tg_id", static_cast<double>(rx_tg_id));
+            cJSON_AddNumberToObject(rx, "slot", static_cast<double>(rx_slot));
+            cJSON_AddBoolToObject(rx, "private_call", rx_private);
+            cJSON_AddStringToObject(rx, "codec", rx_codec);
+        }
+    }
     cJSON_AddNumberToObject(root, "heap_free",
                             static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     cJSON_AddNumberToObject(root, "psram_free",
