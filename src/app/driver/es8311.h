@@ -23,6 +23,10 @@ bool ES8311_IsReady(void);
 // (AT+PACYCLE), without touching codec registers or rebooting.
 bool ES8311_PaPowerCycle(uint32_t off_ms);
 
+// Enable or mute the external speaker power amplifier (e.g. mute speaker PA
+// when a 3.5 mm headphone plug is inserted on Gezipai-4G).
+bool ES8311_SetPaEnabled(bool enabled);
+
 
 // Debug/diagnostics: raw register read over the shared I2C bus. Returns false
 // when the bus transaction fails (e.g. no codec at 0x18 on this board).

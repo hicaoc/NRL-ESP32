@@ -166,6 +166,7 @@ int readBatteryMv()
 #include "../../lib/nrl_psram.h"
 #include "../../lib/wifi_config_portal.h"
 #include "../../services/aprs_service.h"
+#include "../../services/cellular_ml307_service.h"
 #include "../../services/espnow_link.h"
 #include "../../services/fmo_service.h"
 #include "../../services/fmo_favorites.h"
@@ -325,6 +326,7 @@ lv_obj_t *s_lbl_callsign = nullptr;
 lv_obj_t *s_lbl_ssid = nullptr;
 lv_obj_t *s_lbl_time = nullptr;
 lv_obj_t *s_lbl_wifi = nullptr;
+lv_obj_t *s_lbl_4g = nullptr;
 lv_obj_t *s_lbl_vol = nullptr;
 lv_obj_t *s_lbl_batt = nullptr;
 lv_obj_t *s_lbl_ip = nullptr;
@@ -639,6 +641,8 @@ char s_shown_callsign[16] = {};
 NRL_PSRAM_BSS char s_shown_ssid[160];
 char s_shown_time[16] = {};
 char s_shown_wifi[28] = {};
+char s_shown_4g[24] = {};
+uint32_t s_shown_4g_color = 0u;
 char s_shown_vol[16] = {};
 char s_shown_batt[20] = {};
 NRL_PSRAM_BSS char s_shown_ip[96];
@@ -1600,6 +1604,7 @@ void resetHomeWidgets()
     resetCenterWidgets();
     s_content = nullptr;
     s_lbl_wifi = nullptr;
+    s_lbl_4g = nullptr;
     s_lbl_vol = nullptr;
     s_lbl_batt = nullptr;
     s_lbl_ip = nullptr;
@@ -1609,6 +1614,8 @@ void resetHomeWidgets()
     s_lbl_provision_ssid = nullptr;
     s_lbl_provision_ble = nullptr;
     s_shown_wifi[0] = '\0';
+    s_shown_4g[0] = '\0';
+    s_shown_4g_color = 0u;
     s_shown_vol[0] = '\0';
     s_shown_batt[0] = '\0';
     s_shown_ip[0] = '\0';
@@ -1942,7 +1949,7 @@ void buildMainMenu()
 #if NRL_BOARD_IS_BI4UMD_FAMILY
     buildBi4umdScrollableMenu(scr, items, kItemCount);
 #else
-#if NRL_BOARD == NRL_BOARD_GEZIPAI
+#if NRL_BOARD == NRL_BOARD_GEZIPAI || NRL_BOARD == NRL_BOARD_GEZIPAI_4G
     constexpr size_t kVisibleRows = 6u;
 #else
     constexpr size_t kVisibleRows = 7u;
@@ -4544,12 +4551,25 @@ void buildUi()
     lv_obj_set_style_bg_opa(accent, LV_OPA_COVER, 0);
 
     s_lbl_wifi = makeLabel(top, &lv_font_montserrat_14, kColorSub);
+#if defined(NRL_HAS_ML307_UART_4G) && NRL_HAS_ML307_UART_4G
+    // Bar budget on 240 px GEZIPAI_4G (montserrat_14):
+    // wifi 6..64 ("-55dB 9" / "AP 9"), 4G 70..140 ("4G -71dB" / "4G REG"),
+    // vol 154..190 ("100%"), batt 196..232 ("100%").
+    lv_obj_align(s_lbl_wifi, LV_ALIGN_LEFT_MID, 6, 0);
+#else
     lv_obj_align(s_lbl_wifi, LV_ALIGN_LEFT_MID, 10, 0);
+#endif
     lv_label_set_text(s_lbl_wifi, "--");
 
+#if defined(NRL_HAS_ML307_UART_4G) && NRL_HAS_ML307_UART_4G
+    s_lbl_4g = makeLabel(top, &lv_font_montserrat_14, kColorSub);
+    lv_obj_align(s_lbl_4g, LV_ALIGN_LEFT_MID, 70, 0);
+    lv_label_set_text(s_lbl_4g, "4G --");
+#endif
+
     s_lbl_vol = makeLabel(top, &lv_font_montserrat_14, kColorSub);
-#if NRL_BOARD == NRL_BOARD_BH4TDV_RF
-    // GPS sits in the top bar on this board; keep "100%" clear of it.
+#if NRL_BOARD == NRL_BOARD_BH4TDV_RF || (defined(NRL_HAS_ML307_UART_4G) && NRL_HAS_ML307_UART_4G)
+    // Keep "100%" clear of GPS / 4G readout in the top bar.
     lv_obj_align(s_lbl_vol, LV_ALIGN_RIGHT_MID, -50, 0);
 #else
     lv_obj_align(s_lbl_vol, LV_ALIGN_RIGHT_MID, -56, 0);
@@ -4557,7 +4577,11 @@ void buildUi()
     lv_label_set_text(s_lbl_vol, "--");
 
     s_lbl_batt = makeLabel(top, &lv_font_montserrat_14, kColorSub);
+#if defined(NRL_HAS_ML307_UART_4G) && NRL_HAS_ML307_UART_4G
+    lv_obj_align(s_lbl_batt, LV_ALIGN_RIGHT_MID, -8, 0);
+#else
     lv_obj_align(s_lbl_batt, LV_ALIGN_RIGHT_MID, -10, 0);
+#endif
     lv_label_set_text(s_lbl_batt, "--");
 
 #if NRL_BOARD == NRL_BOARD_BH4TDV_RF
@@ -4901,7 +4925,7 @@ void refreshCaller()
 
 void refreshClock()
 {
-    if (!s_time_sync_started && nrlWifiStaConnected()) {
+    if (!s_time_sync_started && nrlNetworkConnected()) {
         (void)TIME_SYNC_StartIfNeeded();
         s_time_sync_started = true;
     }
@@ -4917,6 +4941,44 @@ void refreshClock()
         snprintf(time_text, sizeof(time_text), "--:--:--");
     }
     setLabel(s_lbl_time, s_shown_time, sizeof(s_shown_time), time_text);
+}
+
+void refresh4g()
+{
+    if (s_lbl_4g == nullptr || !CELLULAR_4G_IsSupported()) {
+        return;
+    }
+    Cellular4gStatus cs = {};
+    CELLULAR_4G_GetStatus(&cs);
+    char text[24] = "4G OFF";
+    uint32_t color = kColorSub;
+    if (!cs.enabled) {
+        snprintf(text, sizeof(text), "4G OFF");
+        color = kColorSub;
+    } else if (cs.connected) {
+        if (cs.rssi_dbm < 0) {
+            snprintf(text, sizeof(text), "4G %ddB", static_cast<int>(cs.rssi_dbm));
+            color = (cs.rssi_dbm >= -85) ? kColorGood
+                  : (cs.rssi_dbm >= -100) ? kColorApWarn : kColorWeak;
+        } else {
+            snprintf(text, sizeof(text), "4G OK");
+            color = kColorGood;
+        }
+    } else {
+        const char *tag = (strcmp(cs.state, "NO_SIM") == 0) ? "SIM?"
+                        : (strcmp(cs.state, "REGISTERING") == 0) ? "REG"
+                        : (strcmp(cs.state, "DIALING") == 0) ? "DIAL"
+                        : (strcmp(cs.state, "NO_MODEM") == 0) ? "ERR"
+                        : "...";
+        snprintf(text, sizeof(text), "4G %s", tag);
+        color = (strcmp(cs.state, "NO_SIM") == 0 || strcmp(cs.state, "NO_MODEM") == 0)
+                    ? kColorWeak : kColorApWarn;
+    }
+    const bool text_changed = setLabel(s_lbl_4g, s_shown_4g, sizeof(s_shown_4g), text);
+    if (text_changed || color != s_shown_4g_color) {
+        lv_obj_set_style_text_color(s_lbl_4g, lv_color_hex(color), 0);
+        s_shown_4g_color = color;
+    }
 }
 
 void refreshWifi()
@@ -4950,6 +5012,7 @@ void refreshWifi()
     if (setLabel(s_lbl_wifi, s_shown_wifi, sizeof(s_shown_wifi), wifi_text)) {
         lv_obj_set_style_text_color(s_lbl_wifi, lv_color_hex(color), 0);
     }
+    refresh4g();
 }
 
 // SR-110U RF receive signal strength (0..127 from AT+DMORSSI, polled and
@@ -5253,6 +5316,11 @@ void refreshIp()
                                : "---";
         snprintf(ip_text, sizeof(ip_text), "%s", host);
         color = nrl_tx ? kColorTx : kColorAccent;
+    } else if (CELLULAR_4G_ShouldUseForTraffic()) {
+        char cell_buf[16] = {};
+        nrlIpToString(CELLULAR_4G_Ip(), cell_buf, sizeof(cell_buf));
+        snprintf(ip_text, sizeof(ip_text), "4G %s", cell_buf);
+        color = kColorIp;
     } else if (nrlWifiStaConnected()) {
         // No idle "PTT ESP-NOW" takeover here: the standby caption already
         // reads "STANDBY ESP-NOW" while the intercom is armed, so the address
@@ -5261,6 +5329,16 @@ void refreshIp()
         char sta_buf[16] = {};
         nrlIpToString(nrlWifiStaIp(), sta_buf, sizeof(sta_buf));
         snprintf(ip_text, sizeof(ip_text), "%s", sta_buf);
+        color = kColorIp;
+    } else if (nrlExternalNetworkConnected()) {
+        char ext_buf[16] = {};
+        nrlIpToString(nrlExternalNetworkIp(), ext_buf, sizeof(ext_buf));
+        snprintf(ip_text, sizeof(ip_text), "%s", ext_buf);
+        color = kColorIp;
+    } else if (CELLULAR_4G_IsConnected()) {
+        char cell_buf[16] = {};
+        nrlIpToString(CELLULAR_4G_Ip(), cell_buf, sizeof(cell_buf));
+        snprintf(ip_text, sizeof(ip_text), "4G %s", cell_buf);
         color = kColorIp;
     } else {
         wifi_mode_t mode = WIFI_MODE_NULL;
@@ -5375,7 +5453,7 @@ void refreshOtaNotice()
     char decoded_signaling[sizeof(s_shown_signaling)] = {};
     SIGNALING_GetLastResult(decoded_signaling, sizeof(decoded_signaling));
     char signaling[sizeof(s_shown_signaling)] = {};
-#if NRL_BOARD == NRL_BOARD_GEZIPAI || NRL_BOARD_IS_BI4UMD_FAMILY
+#if NRL_BOARD == NRL_BOARD_GEZIPAI || NRL_BOARD == NRL_BOARD_GEZIPAI_4G || NRL_BOARD_IS_BI4UMD_FAMILY
     const uint32_t remote_dmr_id = NRLAudioBridge_GetRemoteDmrId();
     if (remote_dmr_id != 0u) {
         if (decoded_signaling[0] != '\0') {

@@ -26,6 +26,7 @@
 #include "../services/radio_config.h"
 #include "../services/ai_assistant.h"
 #include "../services/aprs_service.h"
+#include "../services/cellular_ml307_service.h"
 #include "../services/signaling_service.h"
 #include "../services/display_notice.h"
 #include "../services/espnow_link.h"
@@ -602,7 +603,10 @@ static void manageApLifecycle()
         return;
     }
 
-    const bool sta_connected = nrlNetworkConnected();
+    const bool keep_ap_for_4g = !nrlWifiStaConnected() &&
+                                CELLULAR_4G_IsConnected() &&
+                                CELLULAR_4G_KeepApOnCellular();
+    const bool sta_connected = nrlNetworkConnected() && !keep_ap_for_4g;
     const unsigned long now = nowMsCfg();
 
     if (sta_connected) {
@@ -2817,6 +2821,42 @@ static bool parseIpArg(const std::string &text, uint32_t *out_value)
     return true;
 }
 
+static esp_err_t handleSave4g(httpd_req_t *req)
+{
+    if (!s_server.bindPost(req)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "form parse failed");
+        return ESP_OK;
+    }
+    if (!CELLULAR_4G_IsSupported()) {
+        s_server.send(400, "application/json; charset=utf-8",
+                      "{\"ok\":false,\"error\":\"4G not supported on this board\"}");
+        return ESP_OK;
+    }
+    const std::string action = s_server.arg("action");
+    if (action == "cellular_reconnect") {
+        CELLULAR_4G_Reconnect();
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(200, "application/json; charset=utf-8", "{\"ok\":true,\"reconnecting\":true}");
+        return ESP_OK;
+    }
+    Cellular4gConfig c4cfg = {};
+    CELLULAR_4G_GetConfig(&c4cfg);
+    if (s_server.hasArg("cellular_present")) {
+        c4cfg.enabled = s_server.hasArg("cellular_enabled");
+        c4cfg.prefer_wifi = s_server.hasArg("cellular_prefer_wifi");
+        c4cfg.keep_ap_on_4g = s_server.hasArg("cellular_keep_ap");
+    }
+    if (s_server.hasArg("cellular_apn")) {
+        const std::string apn = s_server.arg("cellular_apn");
+        snprintf(c4cfg.apn, sizeof(c4cfg.apn), "%s", apn.c_str());
+    }
+    const bool ok = CELLULAR_4G_SetConfig(&c4cfg, true);
+    s_server.sendHeader("Cache-Control", "no-store");
+    s_server.send(ok ? 200 : 500, "application/json; charset=utf-8",
+                  ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"save 4G config failed\"}");
+    return ESP_OK;
+}
+
 static esp_err_t handleSaveWifi(httpd_req_t *req)
 {
     if (!s_server.bindPost(req)) {
@@ -4303,6 +4343,36 @@ static esp_err_t handleApiStatus(httpd_req_t *req)
         cJSON_AddBoolToObject(feats, "media", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_MEDIA));
         cJSON_AddBoolToObject(feats, "serial", WifiConfigPortal_IsFeatureEnabled(PORTAL_FEAT_SERIAL));
     }
+    if (CELLULAR_4G_IsSupported()) {
+        Cellular4gConfig c4cfg = {};
+        Cellular4gStatus c4st = {};
+        CELLULAR_4G_GetConfig(&c4cfg);
+        CELLULAR_4G_GetStatus(&c4st);
+        char c4_ip[16] = "";
+        if (c4st.ip_addr != 0u) {
+            nrlIpToString(c4st.ip_addr, c4_ip, sizeof(c4_ip));
+        }
+        cJSON *cell = cJSON_AddObjectToObject(root, "cellular");
+        if (cell != nullptr) {
+            cJSON_AddBoolToObject(cell, "supported", true);
+            cJSON_AddBoolToObject(cell, "enabled", c4cfg.enabled);
+            cJSON_AddBoolToObject(cell, "connected", c4st.connected);
+            cJSON_AddBoolToObject(cell, "sim_ready", c4st.sim_ready);
+            cJSON_AddBoolToObject(cell, "registered", c4st.registered);
+            cJSON_AddStringToObject(cell, "state", c4st.state);
+            cJSON_AddNumberToObject(cell, "csq", c4st.csq);
+            cJSON_AddNumberToObject(cell, "rssi_dbm", c4st.rssi_dbm);
+            cJSON_AddStringToObject(cell, "ip", c4_ip);
+            cJSON_AddStringToObject(cell, "operator", c4st.operator_name);
+            cJSON_AddStringToObject(cell, "model", c4st.model);
+            cJSON_AddStringToObject(cell, "imei", c4st.imei);
+            cJSON_AddStringToObject(cell, "iccid", c4st.iccid);
+            cJSON_AddStringToObject(cell, "apn", c4cfg.apn);
+            cJSON_AddBoolToObject(cell, "prefer_wifi", c4cfg.prefer_wifi);
+            cJSON_AddBoolToObject(cell, "keep_ap_on_4g", c4cfg.keep_ap_on_4g);
+            cJSON_AddNumberToObject(cell, "reconnects", static_cast<double>(c4st.reconnects));
+        }
+    }
 
     char *body = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -5406,6 +5476,7 @@ static void ensureServerRunning()
         { "/api/comm_mode",        HTTP_POST, handleApiCommMode },
         { "/scan",                 HTTP_GET,  handleScan },
         { "/save_wifi",            HTTP_POST, handleSaveWifi },
+        { "/save_4g",              HTTP_POST, handleSave4g },
         { "/save_nrl",             HTTP_POST, handleSaveNrl },
         { "/media",                HTTP_GET,  handleMediaPage },
         { "/save_media",           HTTP_POST, handleSaveMedia },

@@ -23,6 +23,7 @@
 #include "lib/nrl_audio_bridge.h"
 #include "lib/nrl_psram.h"
 #include "lib/nrl_net_compat.h"
+#include "cellular_ml307_service.h"
 #include "lib/nrl_wifi.h"
 #include "services/config_notify.h"
 
@@ -206,6 +207,7 @@ uint32_t s_rx_nrl_level_n = 0;
 // APRS-IS client state. The socket is owned exclusively by the APRS task;
 // other threads request a reconnect via the flag instead of closing it.
 int s_is_socket = -1;
+bool s_is_via_4g = false;
 bool s_is_logged_in = false;
 // Set only after the server answers "# logresp ... verified"; a wrong
 // passcode keeps the link up (Listen-Only) but must not allow STATION
@@ -1177,9 +1179,14 @@ bool fwdToAfsk(const char *line, bool sanitize, bool add_own_digi, uint8_t afsk_
 void isDisconnect()
 {
     if (s_is_socket >= 0) {
-        close(s_is_socket);
+        if (s_is_via_4g) {
+            CELLULAR_4G_SocketClose(s_is_socket);
+        } else {
+            close(s_is_socket);
+        }
         s_is_socket = -1;
     }
+    s_is_via_4g = false;
     s_is_logged_in = false;
     s_is_verified = false;
     s_is_status_sent = false;
@@ -1197,7 +1204,10 @@ void isSendLine(const char *line)
     char buf[kRawLineMax + 3u];
     const int n = snprintf(buf, sizeof(buf), "%s\r\n", line);
     if (n > 0 && static_cast<size_t>(n) < sizeof(buf)) {
-        if (send(s_is_socket, buf, static_cast<size_t>(n), 0) < 0) {
+        const bool send_err = s_is_via_4g
+                                  ? (CELLULAR_4G_SocketSend(s_is_socket, buf, static_cast<size_t>(n)) < 0)
+                                  : (send(s_is_socket, buf, static_cast<size_t>(n), 0) < 0);
+        if (send_err) {
             ESP_LOGW(TAG, "APRS-IS send failed, reconnecting");
             isDisconnect();
         }
@@ -1220,36 +1230,47 @@ void isTryConnect()
     port = s_cfg.server_port;
     unlockCfg();
 
-    struct addrinfo hints = {};
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    struct addrinfo *res = nullptr;
-    char port_str[8];
-    snprintf(port_str, sizeof(port_str), "%u", (unsigned)port);
-    if (getaddrinfo(host, port_str, &hints, &res) != 0 || res == nullptr) {
-        ESP_LOGW(TAG, "APRS-IS DNS failed for %s", host);
-        return;
-    }
+    if (CELLULAR_4G_ShouldUseForTraffic()) {
+        const int h = CELLULAR_4G_SocketOpen(true, host, port, 8000u);
+        if (h < 0) {
+            ESP_LOGW(TAG, "APRS-IS 4G connect to %s:%u failed", host, (unsigned)port);
+            return;
+        }
+        s_is_socket = h;
+        s_is_via_4g = true;
+    } else {
+        struct addrinfo hints = {};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        struct addrinfo *res = nullptr;
+        char port_str[8];
+        snprintf(port_str, sizeof(port_str), "%u", (unsigned)port);
+        if (getaddrinfo(host, port_str, &hints, &res) != 0 || res == nullptr) {
+            ESP_LOGW(TAG, "APRS-IS DNS failed for %s", host);
+            return;
+        }
 
-    int sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (sock < 0) {
+        int sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+        if (sock < 0) {
+            freeaddrinfo(res);
+            return;
+        }
+        struct timeval tv = {.tv_sec = 5, .tv_usec = 0};
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        if (connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
+            ESP_LOGW(TAG, "APRS-IS connect to %s:%u failed", host, (unsigned)port);
+            close(sock);
+            freeaddrinfo(res);
+            return;
+        }
         freeaddrinfo(res);
-        return;
-    }
-    struct timeval tv = {.tv_sec = 5, .tv_usec = 0};
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-    if (connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
-        ESP_LOGW(TAG, "APRS-IS connect to %s:%u failed", host, (unsigned)port);
-        close(sock);
-        freeaddrinfo(res);
-        return;
-    }
-    freeaddrinfo(res);
 
-    // non-blocking from here on; the task polls recv()
-    const int flags = fcntl(sock, F_GETFL, 0);
-    fcntl(sock, F_SETFL, flags | O_NONBLOCK);
-    s_is_socket = sock;
+        // non-blocking from here on; the task polls recv()
+        const int flags = fcntl(sock, F_GETFL, 0);
+        fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+        s_is_socket = sock;
+        s_is_via_4g = false;
+    }
 
     char call[16];
     lockCfg();
@@ -1297,21 +1318,39 @@ void isPoll()
     if (s_is_socket < 0) {
         return;
     }
+    if (s_is_via_4g != CELLULAR_4G_ShouldUseForTraffic()) {
+        ESP_LOGI(TAG, "APRS-IS route changed, reconnecting");
+        isDisconnect();
+        return;
+    }
     char buf[256];
     for (;;) {
-        const int n = recv(s_is_socket, buf, sizeof(buf), 0);
-        if (n == 0) {
-            ESP_LOGW(TAG, "APRS-IS closed by server");
-            isDisconnect();
-            return;
-        }
-        if (n < 0) {
-            if (errno == EWOULDBLOCK || errno == EAGAIN) {
+        int n = 0;
+        if (s_is_via_4g) {
+            n = CELLULAR_4G_SocketRecv(s_is_socket, buf, sizeof(buf));
+            if (n == 0) {
                 return;
             }
-            ESP_LOGW(TAG, "APRS-IS recv error %d", errno);
-            isDisconnect();
-            return;
+            if (n < 0) {
+                ESP_LOGW(TAG, "APRS-IS 4G socket closed");
+                isDisconnect();
+                return;
+            }
+        } else {
+            n = recv(s_is_socket, buf, sizeof(buf), 0);
+            if (n == 0) {
+                ESP_LOGW(TAG, "APRS-IS closed by server");
+                isDisconnect();
+                return;
+            }
+            if (n < 0) {
+                if (errno == EWOULDBLOCK || errno == EAGAIN) {
+                    return;
+                }
+                ESP_LOGW(TAG, "APRS-IS recv error %d", errno);
+                isDisconnect();
+                return;
+            }
         }
         for (int i = 0; i < n; ++i) {
             const char c = buf[i];
@@ -1485,8 +1524,8 @@ bool sendBeacon(uint8_t target_mask = APRS_TX_TARGET_AUTO)
                                       (status_now - s_gps_last_fix_ms) < kGpsFixFreshMs;
         const int16_t status_satellites =
             (status_gps_fresh && s_gps_satellites >= 0) ? s_gps_satellites : -1;
-#if NRL_BOARD == NRL_BOARD_GEZIPAI || NRL_BOARD_IS_BI4UMD_FAMILY || \
-    NRL_BOARD == NRL_BOARD_BH4TDV_2900W
+#if NRL_BOARD == NRL_BOARD_GEZIPAI || NRL_BOARD == NRL_BOARD_GEZIPAI_4G || \
+    NRL_BOARD_IS_BI4UMD_FAMILY || NRL_BOARD == NRL_BOARD_BH4TDV_2900W
         // Report the ADC result verbatim, including 0 V or implausible
         // high/low readings: those values are useful battery/sense diagnostics
         // and must not be hidden by a "reasonable voltage" filter.

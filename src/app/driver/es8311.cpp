@@ -775,9 +775,18 @@ extern "C" bool ES8311_Init(void) {
     if (kPinPaEn >= 0) {
         gpio_reset_pin((gpio_num_t)kPinPaEn);
         gpio_set_direction((gpio_num_t)kPinPaEn, GPIO_MODE_OUTPUT);
-        gpio_set_level((gpio_num_t)kPinPaEn, kPinPaEnActiveLevel);
-        ESP_LOGI(TAG, "PA enable pin %d set %s", kPinPaEn,
-                 kPinPaEnActiveLevel ? "HIGH" : "LOW");
+        bool pa_on = true;
+#if defined(NRL_PIN_EARPHONE_DET) && NRL_PIN_EARPHONE_DET >= 0
+        gpio_reset_pin((gpio_num_t)NRL_PIN_EARPHONE_DET);
+        gpio_set_direction((gpio_num_t)NRL_PIN_EARPHONE_DET, GPIO_MODE_INPUT);
+        gpio_set_pull_mode((gpio_num_t)NRL_PIN_EARPHONE_DET, GPIO_PULLUP_ONLY);
+        const int det_level = gpio_get_level((gpio_num_t)NRL_PIN_EARPHONE_DET);
+        pa_on = (det_level != NRL_PIN_EARPHONE_DET_ACTIVE_LEVEL);
+#endif
+        gpio_set_level((gpio_num_t)kPinPaEn, pa_on ? kPinPaEnActiveLevel : !kPinPaEnActiveLevel);
+        ESP_LOGI(TAG, "PA enable pin %d set %s%s", kPinPaEn,
+                 (pa_on ? kPinPaEnActiveLevel : !kPinPaEnActiveLevel) ? "HIGH" : "LOW",
+                 pa_on ? "" : " (earphone inserted)");
     }
 
     i2c_master_bus_handle_t i2c_bus = nullptr;
@@ -823,6 +832,14 @@ extern "C" bool ES8311_PaPowerCycle(const uint32_t off_ms) {
     gpio_set_level((gpio_num_t)kPinPaEn, !kPinPaEnActiveLevel);
     vTaskDelay(pdMS_TO_TICKS(off_ms == 0u ? 1u : off_ms));
     gpio_set_level((gpio_num_t)kPinPaEn, kPinPaEnActiveLevel);
+    return true;
+}
+
+extern "C" bool ES8311_SetPaEnabled(const bool enabled) {
+    if (kPinPaEn < 0) {
+        return false;
+    }
+    gpio_set_level((gpio_num_t)kPinPaEn, enabled ? kPinPaEnActiveLevel : !kPinPaEnActiveLevel);
     return true;
 }
 

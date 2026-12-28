@@ -8,6 +8,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+bool CELLULAR_4G_IsConnected(void);
+uint32_t CELLULAR_4G_Ip(void);
+#ifdef __cplusplus
+}
+#endif
+
 // Helpers that query the WiFi netifs (created by nrl_wifi.cpp or, for the
 // remaining Arduino-WiFi callers, by arduino-esp32 itself) via IDF accessors
 // so callers can drop <WiFi.h>.
@@ -128,13 +137,16 @@ static inline uint32_t nrlExternalNetworkIp(void)
     return ip;
 }
 
-// Prefer Ethernet/cellular/USB network interfaces, then Wi-Fi STA.
+// Prefer Ethernet/USB network interfaces, then Wi-Fi STA, then onboard 4G modem.
 static inline bool nrlNetworkConnected(void)
 {
     if (nrlExternalNetworkConnected()) {
         return true;
     }
-    return nrlWifiStaConnected();
+    if (nrlWifiStaConnected()) {
+        return true;
+    }
+    return CELLULAR_4G_IsConnected();
 }
 
 static inline uint32_t nrlNetworkIp(void)
@@ -143,7 +155,11 @@ static inline uint32_t nrlNetworkIp(void)
     if (ip != 0u) {
         return ip;
     }
-    return nrlWifiStaIp();
+    const uint32_t wifi_ip = nrlWifiStaIp();
+    if (wifi_ip != 0u) {
+        return wifi_ip;
+    }
+    return CELLULAR_4G_Ip();
 }
 
 static inline uint32_t nrlWifiStaNetmask(void)

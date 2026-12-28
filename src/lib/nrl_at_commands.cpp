@@ -18,6 +18,7 @@
 #include "driver/vox.h"
 #include "services/ai_assistant.h"
 #include "services/aprs_service.h"
+#include "services/cellular_ml307_service.h"
 #include "services/display_notice.h"
 #include "services/espnow_link.h"
 #include "services/comm_mode.h"
@@ -3957,6 +3958,120 @@ void NRL_AT_HandlePayload(const uint8_t *payload,
         return;
     }
 #endif
+
+    if (stringEqualsIgnoreCase(command.command, "4G")) {
+        if (!CELLULAR_4G_IsSupported()) {
+            appendKeyValueLine(result->payload, sizeof(result->payload),
+                               &result->payload_size, "4G", "UNSUPPORTED");
+            return;
+        }
+        if (!is_query && stringEqualsIgnoreCase(command.value, "RECONNECT")) {
+            CELLULAR_4G_Reconnect();
+            appendKeyValueLine(result->payload, sizeof(result->payload),
+                               &result->payload_size, "4G", "RECONNECTING");
+            return;
+        }
+        Cellular4gConfig c4cfg = {};
+        Cellular4gStatus c4st = {};
+        CELLULAR_4G_GetConfig(&c4cfg);
+        CELLULAR_4G_GetStatus(&c4st);
+        char c4_ip[16] = "0.0.0.0";
+        if (c4st.ip_addr != 0u) {
+            ipText(c4st.ip_addr, c4_ip, sizeof(c4_ip));
+        }
+        char line[256] = {};
+        snprintf(line, sizeof(line), "STATE=%.23s IP=%s CSQ=%d RSSI=%d OP=%.31s EN=%u PREF_WIFI=%u KEEP_AP=%u APN=%.63s",
+                 c4st.state[0] ? c4st.state : "--",
+                 c4_ip,
+                 static_cast<int>(c4st.csq),
+                 static_cast<int>(c4st.rssi_dbm),
+                 c4st.operator_name[0] ? c4st.operator_name : "--",
+                 c4cfg.enabled ? 1u : 0u,
+                 c4cfg.prefer_wifi ? 1u : 0u,
+                 c4cfg.keep_ap_on_4g ? 1u : 0u,
+                 c4cfg.apn[0] ? c4cfg.apn : "AUTO");
+        appendKeyValueLine(result->payload, sizeof(result->payload),
+                           &result->payload_size, "4G", line);
+        if (c4st.model[0] != '\0' || c4st.imei[0] != '\0' || c4st.iccid[0] != '\0') {
+            snprintf(line, sizeof(line), "MODEL=%s IMEI=%s ICCID=%s RECONN=%lu",
+                     c4st.model[0] ? c4st.model : "--",
+                     c4st.imei[0] ? c4st.imei : "--",
+                     c4st.iccid[0] ? c4st.iccid : "--",
+                     static_cast<unsigned long>(c4st.reconnects));
+            appendKeyValueLine(result->payload, sizeof(result->payload),
+                               &result->payload_size, "4G_INFO", line);
+        }
+        return;
+    }
+
+    if (stringEqualsIgnoreCase(command.command, "4G_EN") ||
+        stringEqualsIgnoreCase(command.command, "4G_PREFER_WIFI") ||
+        stringEqualsIgnoreCase(command.command, "4G_KEEP_AP")) {
+        if (!CELLULAR_4G_IsSupported()) {
+            appendKeyValueLine(result->payload, sizeof(result->payload),
+                               &result->payload_size, "ERR", "UNSUPPORTED");
+            return;
+        }
+        Cellular4gConfig c4cfg = {};
+        CELLULAR_4G_GetConfig(&c4cfg);
+        if (!is_query) {
+            bool flag = false;
+            if (!parseBoolValue(command.value, &flag)) {
+                appendKeyValueLine(result->payload, sizeof(result->payload),
+                                   &result->payload_size, "ERR", command.command);
+                return;
+            }
+            if (stringEqualsIgnoreCase(command.command, "4G_EN")) c4cfg.enabled = flag;
+            else if (stringEqualsIgnoreCase(command.command, "4G_PREFER_WIFI")) c4cfg.prefer_wifi = flag;
+            else c4cfg.keep_ap_on_4g = flag;
+            (void)CELLULAR_4G_SetConfig(&c4cfg, true);
+        }
+        const bool cur = stringEqualsIgnoreCase(command.command, "4G_EN") ? c4cfg.enabled
+                       : stringEqualsIgnoreCase(command.command, "4G_PREFER_WIFI") ? c4cfg.prefer_wifi
+                       : c4cfg.keep_ap_on_4g;
+        appendKeyValueLine(result->payload, sizeof(result->payload),
+                           &result->payload_size, command.command, cur ? "1" : "0");
+        return;
+    }
+
+    if (stringEqualsIgnoreCase(command.command, "4G_APN")) {
+        if (!CELLULAR_4G_IsSupported()) {
+            appendKeyValueLine(result->payload, sizeof(result->payload),
+                               &result->payload_size, "ERR", "UNSUPPORTED");
+            return;
+        }
+        Cellular4gConfig c4cfg = {};
+        CELLULAR_4G_GetConfig(&c4cfg);
+        if (!is_query) {
+            if (stringEqualsIgnoreCase(command.value, "AUTO") ||
+                stringEqualsIgnoreCase(command.value, "CLEAR") ||
+                strcmp(command.value, "-") == 0) {
+                c4cfg.apn[0] = '\0';
+            } else {
+                snprintf(c4cfg.apn, sizeof(c4cfg.apn), "%.63s", command.value);
+            }
+            (void)CELLULAR_4G_SetConfig(&c4cfg, true);
+        }
+        appendKeyValueLine(result->payload, sizeof(result->payload),
+                           &result->payload_size, "4G_APN",
+                           c4cfg.apn[0] ? c4cfg.apn : "AUTO");
+        return;
+    }
+
+    if (stringEqualsIgnoreCase(command.command, "4G_AT")) {
+        if (source != NRL_AT_SOURCE_SERIAL ||
+            !CELLULAR_4G_IsSupported() || is_query || command.value[0] == '\0') {
+            appendKeyValueLine(result->payload, sizeof(result->payload),
+                               &result->payload_size, "ERR", "4G_AT");
+            return;
+        }
+        char resp[256] = {};
+        const bool ok = CELLULAR_4G_ExecAt(command.value, resp, sizeof(resp), 2500u);
+        appendKeyValueLine(result->payload, sizeof(result->payload),
+                           &result->payload_size, "4G_AT",
+                           resp[0] ? resp : (ok ? "OK" : "ERR"));
+        return;
+    }
 
     ESP_LOGI(TAG, "unknown AT command: %s=%s, returning command list",
              command.command,

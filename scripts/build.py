@@ -65,7 +65,7 @@ BOARDS = {
     "gezipai_4g": dict(
         target="esp32s3",
         macro="NRL_BOARD_GEZIPAI_4G",
-        sdkconfig=["sdkconfig.gezipai.defaults"],
+        sdkconfig=["sdkconfig.gezipai.defaults", "sdkconfig.gezipai_4g.defaults"],
         lvgl=True,
         extra=[],
     ),

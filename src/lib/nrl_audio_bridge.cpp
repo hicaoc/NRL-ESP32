@@ -7,6 +7,7 @@
 #include "nrl_ethernet.h"
 #include "nrl_g711.h"
 #include "nrl_net_compat.h"
+#include "../services/cellular_ml307_service.h"
 #include "nrl_psram.h"
 #include "nrl_text_message.h"
 #include "nrl_usb_console.h"
@@ -80,6 +81,7 @@ constexpr uint32_t kSciPollIntervalMs = 20u;
 constexpr uint32_t kSciFlushIntervalMs = 20u;
 
 int s_udp_fd = -1;
+bool s_udp_via_4g = false;
 SemaphoreHandle_t s_udp_mutex = nullptr;
 StaticSemaphore_t s_typed_tx_mutex_buf;
 SemaphoreHandle_t s_typed_tx_mutex = nullptr;
@@ -322,14 +324,20 @@ static bool udpSendPacketTo(const uint8_t *packet,
         return false;
     }
 
-    struct sockaddr_in dest = {};
-    dest.sin_family = AF_INET;
-    dest.sin_port = htons(dest_port);
-    dest.sin_addr.s_addr = dest_ip;
-    const ssize_t sent = sendto(s_udp_fd, packet, packet_size, 0,
-                                reinterpret_cast<struct sockaddr *>(&dest),
-                                sizeof(dest));
-    const bool ok = (sent == static_cast<ssize_t>(packet_size));
+    bool ok = false;
+    if (s_udp_via_4g) {
+        const int sent = CELLULAR_4G_SocketSend(s_udp_fd, packet, packet_size);
+        ok = (sent == static_cast<int>(packet_size));
+    } else {
+        struct sockaddr_in dest = {};
+        dest.sin_family = AF_INET;
+        dest.sin_port = htons(dest_port);
+        dest.sin_addr.s_addr = dest_ip;
+        const ssize_t sent = sendto(s_udp_fd, packet, packet_size, 0,
+                                    reinterpret_cast<struct sockaddr *>(&dest),
+                                    sizeof(dest));
+        ok = (sent == static_cast<ssize_t>(packet_size));
+    }
     xSemaphoreGive(s_udp_mutex);
     return ok;
 }
@@ -861,21 +869,59 @@ static bool ensureNetworkAndUdp(void)
         s_next_wifi_retry_ms = 0u;
         s_wifi_connect_failures = 0u;
     }
-    // Recreate the socket if the preferred interface changed (for example,
-    // Ethernet became available after the Wi-Fi fallback was already active).
+    // Recreate the socket if the preferred interface changed (Wi-Fi <-> Ethernet <-> 4G)
+    // or if the underlying 4G modem socket was dropped.
     static uint32_t s_udp_network_ip = 0u;
-    const uint32_t active_network_ip = nrlNetworkIp();
-    if (s_udp_started && active_network_ip != 0u && active_network_ip != s_udp_network_ip) {
+    const bool want_4g = CELLULAR_4G_ShouldUseForTraffic();
+    const uint32_t active_network_ip = want_4g ? CELLULAR_4G_Ip() : nrlNetworkIp();
+    const bool cell_dropped = s_udp_started && s_udp_via_4g && !CELLULAR_4G_SocketIsOpen(s_udp_fd);
+    if (s_udp_started &&
+        (want_4g != s_udp_via_4g || cell_dropped ||
+         (active_network_ip != 0u && active_network_ip != s_udp_network_ip))) {
         if (s_udp_mutex != nullptr) xSemaphoreTake(s_udp_mutex, portMAX_DELAY);
         if (s_udp_fd >= 0) {
-            close(s_udp_fd);
+            if (s_udp_via_4g) {
+                CELLULAR_4G_SocketClose(s_udp_fd);
+            } else {
+                close(s_udp_fd);
+            }
             s_udp_fd = -1;
         }
+        s_udp_via_4g = false;
         s_udp_started = false;
         if (s_udp_mutex != nullptr) xSemaphoreGive(s_udp_mutex);
-        ESP_LOGI(TAG, "network interface changed, reopening UDP socket");
+        ESP_LOGI(TAG, "network interface changed (4g=%d), reopening UDP socket", want_4g ? 1 : 0);
     }
     if (!s_udp_started) {
+        if (want_4g) {
+            const int cell_fd = CELLULAR_4G_SocketOpen(false, server_host, server_port, 6000u);
+            if (cell_fd < 0) {
+                ESP_LOGW(TAG, "4G UDP open failed: %s:%u", server_host, static_cast<unsigned>(server_port));
+                return false;
+            }
+            struct in_addr literal = {};
+            const uint32_t server_ip = (inet_aton(server_host, &literal) != 0)
+                                           ? literal.s_addr
+                                           : NRL_IPV4(1, 0, 0, 1);
+            if (s_udp_mutex != nullptr) xSemaphoreTake(s_udp_mutex, portMAX_DELAY);
+            if (s_udp_fd >= 0) {
+                if (s_udp_via_4g) {
+                    CELLULAR_4G_SocketClose(s_udp_fd);
+                } else {
+                    close(s_udp_fd);
+                }
+            }
+            s_server_ip = server_ip;
+            s_udp_fd = cell_fd;
+            s_udp_via_4g = true;
+            s_udp_started = true;
+            if (s_udp_mutex != nullptr) xSemaphoreGive(s_udp_mutex);
+            s_udp_network_ip = active_network_ip;
+            ESP_LOGI(TAG, "4G udp handle=%d remote=%s:%u",
+                     cell_fd, server_host, static_cast<unsigned>(server_port));
+            return true;
+        }
+
         struct in_addr literal = {};
         if (inet_aton(server_host, &literal) != 0) {
             s_server_ip = literal.s_addr;
@@ -922,9 +968,14 @@ static bool ensureNetworkAndUdp(void)
         }
         if (s_udp_mutex != nullptr) xSemaphoreTake(s_udp_mutex, portMAX_DELAY);
         if (s_udp_fd >= 0) {
-            close(s_udp_fd);
+            if (s_udp_via_4g) {
+                CELLULAR_4G_SocketClose(s_udp_fd);
+            } else {
+                close(s_udp_fd);
+            }
         }
         s_udp_fd = new_fd;
+        s_udp_via_4g = false;
         s_udp_started = true;
         if (s_udp_mutex != nullptr) xSemaphoreGive(s_udp_mutex);
         s_udp_network_ip = active_network_ip;
@@ -1227,9 +1278,14 @@ static void restartTransport(const bool restart_wifi, const bool restart_udp)
             xSemaphoreTake(s_udp_mutex, portMAX_DELAY);
         }
         if (s_udp_fd >= 0) {
-            close(s_udp_fd);
+            if (s_udp_via_4g) {
+                CELLULAR_4G_SocketClose(s_udp_fd);
+            } else {
+                close(s_udp_fd);
+            }
             s_udp_fd = -1;
         }
+        s_udp_via_4g = false;
         s_udp_started = false;
         s_server_ip = 0u;
         if (s_udp_mutex != nullptr) {
@@ -1399,20 +1455,35 @@ static void bridgeTask(void *)
         if (s_udp_mutex != nullptr &&
             xSemaphoreTake(s_udp_mutex, pdMS_TO_TICKS(5)) == pdTRUE) {
             if (s_udp_started && s_udp_fd >= 0) {
-            struct sockaddr_in from = {};
-            socklen_t fromlen = sizeof(from);
-            const ssize_t got = recvfrom(s_udp_fd,
-                                         s_rx_packet_buffer,
-                                         sizeof(s_rx_packet_buffer),
-                                         MSG_DONTWAIT,
-                                         reinterpret_cast<struct sockaddr *>(&from),
-                                         &fromlen);
-            if (got > 0) {
-                s_last_peer_ip = from.sin_addr.s_addr;
-                s_last_peer_port = ntohs(from.sin_port);
-                bytes_read = static_cast<int>(got);
-                have_packet = true;
-            }
+                if (s_udp_via_4g) {
+                    const int got = CELLULAR_4G_SocketRecv(s_udp_fd,
+                                                           s_rx_packet_buffer,
+                                                           sizeof(s_rx_packet_buffer));
+                    if (got > 0) {
+                        const ExternalRadioConfig *cfg_rx = EXTERNAL_RADIO_GetConfig();
+                        s_last_peer_ip = s_server_ip;
+                        s_last_peer_port = (cfg_rx != nullptr)
+                                               ? cfg_rx->server_port
+                                               : static_cast<uint16_t>(NRL_AUDIO_SERVER_PORT);
+                        bytes_read = got;
+                        have_packet = true;
+                    }
+                } else {
+                    struct sockaddr_in from = {};
+                    socklen_t fromlen = sizeof(from);
+                    const ssize_t got = recvfrom(s_udp_fd,
+                                                 s_rx_packet_buffer,
+                                                 sizeof(s_rx_packet_buffer),
+                                                 MSG_DONTWAIT,
+                                                 reinterpret_cast<struct sockaddr *>(&from),
+                                                 &fromlen);
+                    if (got > 0) {
+                        s_last_peer_ip = from.sin_addr.s_addr;
+                        s_last_peer_port = ntohs(from.sin_port);
+                        bytes_read = static_cast<int>(got);
+                        have_packet = true;
+                    }
+                }
             }
             xSemaphoreGive(s_udp_mutex);
         }

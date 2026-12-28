@@ -15,6 +15,7 @@ set(app_sources
     media/opus_voice.cpp
     services/ai_assistant.cpp
     services/aprs_service.cpp
+    services/cellular_ml307_service.cpp
     services/cellular_rndis_service.cpp
     services/comm_mode.cpp
     services/config_notify.cpp

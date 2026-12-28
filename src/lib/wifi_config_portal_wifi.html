@@ -44,4 +44,28 @@
     </form>
   </div>
 </section>
+<section class="panel" id="cellular-4g-panel"{{CELLULAR_4G_HIDDEN}}>
+  <div class="section-head">
+    <h2 data-i18n="cellular4gTitle">4G Cellular (ML307R)</h2>
+    <span class="hint" data-i18n="cellular4gHint">Onboard 4G PPPoS link; works standalone or as WiFi failover.</span>
+  </div>
+  <div class="wifi-live-bar">
+    <span class="pill" id="cell4g-pill"><i class="dot"></i><span id="cell4g-state">{{CELLULAR_4G_STATE}}</span></span>
+    <span class="mono hint" id="cell4g-detail">{{CELLULAR_4G_DETAIL}}</span>
+  </div>
+  <div class="hint mono" id="cell4g-meta" style="margin-bottom:10px">{{CELLULAR_4G_META}}</div>
+  <form class="item-form" method="post" action="/save_4g" data-reload-on-save="1">
+    <input type="hidden" name="cellular_present" value="1">
+    <div class="subgrid">
+      <div><label class="hint"><input type="checkbox" name="cellular_enabled" value="1" {{CELLULAR_4G_ENABLED_CHECKED}}><span data-i18n="cellular4gEnable">Enable 4G Modem</span></label></div>
+      <div><label class="hint"><input type="checkbox" name="cellular_prefer_wifi" value="1" {{CELLULAR_4G_PREFER_WIFI_CHECKED}}><span data-i18n="cellular4gPreferWifi">Prefer WiFi when both online</span></label></div>
+      <div class="span-2"><label class="hint"><input type="checkbox" name="cellular_keep_ap" value="1" {{CELLULAR_4G_KEEP_AP_CHECKED}}><span data-i18n="cellular4gKeepAp">Keep Config AP active when online via 4G only</span></label></div>
+      <div class="span-2"><label data-i18n="cellular4gApn">APN (leave empty for carrier auto)</label><input name="cellular_apn" maxlength="63" value="{{CELLULAR_4G_APN}}" placeholder="cmnet / 3gnet / ctnet"></div>
+    </div>
+    <div class="actions">
+      <button class="btn-small" type="submit" data-i18n="cellular4gSave">Save 4G Settings</button>
+      <button class="btn-small secondary" type="button" onclick="submitFormAction(this,'cellular_reconnect')" data-i18n="cellular4gReconnect">Redial 4G</button>
+    </div>
+  </form>
+</section>
 <!-- @endtemplate -->

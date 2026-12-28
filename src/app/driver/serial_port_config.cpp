@@ -128,9 +128,10 @@ extern "C" bool SERIAL_PORT_CONFIG_IsAllowedPin(const int gpio)
     }
 #elif NRL_BOARD == NRL_BOARD_GEZIPAI_4G
     switch (gpio) {
-        case 10: case 11: case 12: case 14:
-        case 22: case 23: case 24: case 25: case 33: case 34: case 35:
-        case 36: case 37: case 43:
+        // Free GPIOs on ESP32-S3-AI-2E (exclude PSRAM 33-37, non-existent 22-25,
+        // ML307 UART 1/42 & PWR 17, LCD 4-7/9/15, earphone 16, buttons 0/2/8/18,
+        // LED 13/41, I2C 38/47, I2S 21/39/40/45/48, PA 46, BAT 3).
+        case 10: case 11: case 12: case 14: case 43:
             return true;
         default:
             return false;

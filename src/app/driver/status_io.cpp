@@ -845,6 +845,9 @@ extern "C" void STATUS_IO_Init(void)
     initInputPullupPin(NRL_PIN_BTN_VOL_DOWN);
     initInputPullupPin(NRL_PIN_BTN_PTT);
 #endif
+#if defined(NRL_PIN_EARPHONE_DET) && NRL_PIN_EARPHONE_DET >= 0
+    initInputPullupPin(NRL_PIN_EARPHONE_DET);
+#endif
 
     initOutputPin(NRL_PIN_LED_PTT);
     initOutputPin(NRL_PIN_LED_AUDIO);
@@ -1047,6 +1050,28 @@ extern "C" void STATUS_IO_Poll(void)
 #endif
 #endif
     updatePtt(now);
+#if defined(NRL_PIN_EARPHONE_DET) && NRL_PIN_EARPHONE_DET >= 0 && \
+    defined(NRL_AUDIO_CODEC_ES8311) && NRL_AUDIO_CODEC_ES8311
+    {
+        static int8_t s_earphone_inserted = -1;
+        static int8_t s_earphone_candidate = -1;
+        static unsigned long s_earphone_changed_ms = 0UL;
+        const int8_t raw_inserted =
+            (gpio_get_level((gpio_num_t)NRL_PIN_EARPHONE_DET) == NRL_PIN_EARPHONE_DET_ACTIVE_LEVEL)
+                ? 1 : 0;
+        if (raw_inserted != s_earphone_candidate) {
+            s_earphone_candidate = raw_inserted;
+            s_earphone_changed_ms = now;
+        } else if (raw_inserted != s_earphone_inserted &&
+                   (now - s_earphone_changed_ms) >= 100UL) {
+            s_earphone_inserted = raw_inserted;
+            (void)ES8311_SetPaEnabled(raw_inserted == 0);
+            ESP_LOGI(TAG, "earphone %s -> speaker PA %s",
+                     raw_inserted ? "inserted" : "removed",
+                     raw_inserted ? "muted" : "enabled");
+        }
+    }
+#endif
 
     // During the boot self-check window the LEDs stay fully lit; normal
     // status indications resume afterwards. heartbeat_ok is also used by the

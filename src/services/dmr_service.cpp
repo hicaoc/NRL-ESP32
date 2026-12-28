@@ -11,6 +11,7 @@
 #include "driver/status_io.h"
 #include "lib/nrl_bt_hfp.h"
 #include "lib/nrl_net_compat.h"
+#include "cellular_ml307_service.h"
 #include "lib/nrl_psram.h"
 #include "lib/nrl_version.h"
 #include "lib/nrl_wifi.h"
@@ -181,6 +182,7 @@ uint32_t s_dec_last_us = 0u;
 uint32_t s_dec_max_us = 0u;
 
 int s_sock = -1;
+bool s_sock_via_4g = false;
 struct sockaddr_in s_server_addr = {};
 bool s_server_resolved = false;
 uint32_t s_state_since_ms = 0u;
@@ -531,9 +533,13 @@ void sendUdp(const uint8_t *data, const size_t len)
     if (s_sock < 0 || !s_server_resolved || data == nullptr || len == 0u) {
         return;
     }
-    (void)sendto(s_sock, data, len, 0,
-                 reinterpret_cast<const struct sockaddr *>(&s_server_addr),
-                 sizeof(s_server_addr));
+    if (s_sock_via_4g) {
+        (void)CELLULAR_4G_SocketSend(s_sock, data, len);
+    } else {
+        (void)sendto(s_sock, data, len, 0,
+                     reinterpret_cast<const struct sockaddr *>(&s_server_addr),
+                     sizeof(s_server_addr));
+    }
 }
 
 void stopRxPlayback()
@@ -566,8 +572,13 @@ void closeSocket(const bool send_logout)
                 sendUdp(cl, sizeof(cl));
             }
         }
-        close(s_sock);
+        if (s_sock_via_4g) {
+            CELLULAR_4G_SocketClose(s_sock);
+        } else {
+            close(s_sock);
+        }
         s_sock = -1;
+        s_sock_via_4g = false;
     }
     s_server_resolved = false;
     s_link_state = LinkState::Idle;
@@ -729,7 +740,9 @@ void pollSocketRx(const DmrConfig &cfg, const uint32_t rid)
     }
     uint8_t buf[128];
     for (int iter = 0; iter < 8; ++iter) {
-        const ssize_t n = recvfrom(s_sock, buf, sizeof(buf), 0, nullptr, nullptr);
+        const ssize_t n = s_sock_via_4g
+                              ? static_cast<ssize_t>(CELLULAR_4G_SocketRecv(s_sock, buf, sizeof(buf)))
+                              : recvfrom(s_sock, buf, sizeof(buf), 0, nullptr, nullptr);
         if (n <= 0) {
             break;
         }
@@ -965,31 +978,45 @@ bool tryStartConnect(const DmrConfig &cfg, const uint32_t rid)
         return false;
     }
     s_link_state = LinkState::Connecting;
-    struct addrinfo hints = {};
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_DGRAM;
-    struct addrinfo *res = nullptr;
-    char port_str[8];
-    snprintf(port_str, sizeof(port_str), "%u", static_cast<unsigned>(cfg.port));
-    if (getaddrinfo(cfg.host, port_str, &hints, &res) != 0 || res == nullptr) {
-        ESP_LOGW(TAG, "DNS resolve failed for %s", cfg.host);
-        s_link_state = LinkState::Idle;
-        return false;
-    }
-    memset(&s_server_addr, 0, sizeof(s_server_addr));
-    memcpy(&s_server_addr, res->ai_addr, sizeof(struct sockaddr_in));
-    freeaddrinfo(res);
-    s_server_resolved = true;
+    const bool use_4g = CELLULAR_4G_ShouldUseForTraffic();
+    if (use_4g) {
+        const int h = CELLULAR_4G_SocketOpen(false, cfg.host, cfg.port, 6000u);
+        if (h < 0) {
+            ESP_LOGW(TAG, "4G UDP open failed for %s:%u", cfg.host, static_cast<unsigned>(cfg.port));
+            s_link_state = LinkState::Idle;
+            return false;
+        }
+        s_sock = h;
+        s_sock_via_4g = true;
+        s_server_resolved = true;
+    } else {
+        struct addrinfo hints = {};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        struct addrinfo *res = nullptr;
+        char port_str[8];
+        snprintf(port_str, sizeof(port_str), "%u", static_cast<unsigned>(cfg.port));
+        if (getaddrinfo(cfg.host, port_str, &hints, &res) != 0 || res == nullptr) {
+            ESP_LOGW(TAG, "DNS resolve failed for %s", cfg.host);
+            s_link_state = LinkState::Idle;
+            return false;
+        }
+        memset(&s_server_addr, 0, sizeof(s_server_addr));
+        memcpy(&s_server_addr, res->ai_addr, sizeof(struct sockaddr_in));
+        freeaddrinfo(res);
+        s_server_resolved = true;
 
-    s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s_sock < 0) {
-        s_server_resolved = false;
-        s_link_state = LinkState::Idle;
-        return false;
-    }
-    const int flags = fcntl(s_sock, F_GETFL, 0);
-    if (flags >= 0) {
-        (void)fcntl(s_sock, F_SETFL, flags | O_NONBLOCK);
+        s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s_sock < 0) {
+            s_server_resolved = false;
+            s_link_state = LinkState::Idle;
+            return false;
+        }
+        const int flags = fcntl(s_sock, F_GETFL, 0);
+        if (flags >= 0) {
+            (void)fcntl(s_sock, F_SETFL, flags | O_NONBLOCK);
+        }
+        s_sock_via_4g = false;
     }
 
     uint8_t rptl[DMR_RPTL_SIZE];
@@ -997,8 +1024,9 @@ bool tryStartConnect(const DmrConfig &cfg, const uint32_t rid)
     sendUdp(rptl, sizeof(rptl));
     s_link_state = LinkState::WaitLoginAck;
     s_state_since_ms = nowMs();
-    ESP_LOGI(TAG, "connecting %s:%u (repeater_id=%lu)",
+    ESP_LOGI(TAG, "connecting %s:%u via %s (repeater_id=%lu)",
              cfg.host, static_cast<unsigned>(cfg.port),
+             s_sock_via_4g ? "4G" : "WiFi/LAN",
              static_cast<unsigned long>(rid));
     return true;
 }
@@ -1046,6 +1074,14 @@ void dmrTask(void *)
             }
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
+        }
+
+        if (s_sock >= 0 &&
+            (s_sock_via_4g != CELLULAR_4G_ShouldUseForTraffic() ||
+             (s_sock_via_4g && !CELLULAR_4G_SocketIsOpen(s_sock)))) {
+            ESP_LOGI(TAG, "network route changed, reconnecting DMR socket");
+            closeSocket(true);
+            s_last_attempt_ms = 0u;
         }
 
         pollSocketRx(cfg, rid);

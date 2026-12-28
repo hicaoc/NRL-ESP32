@@ -12,6 +12,7 @@
 #include "../app/driver/serial_port_config.h"
 #include "../services/ai_assistant.h"
 #include "../services/aprs_service.h"
+#include "../services/cellular_ml307_service.h"
 #include "../services/comm_mode.h"
 #include "../services/espnow_link.h"
 #include "../services/music_player.h"
@@ -572,6 +573,41 @@ std::string WifiConfigPortalView_BuildNetworkSection(const ExternalRadioConfig *
     replaceToken(html, "{{WIFI_MASK}}", wifiDisplayIp(config, config->wifi_netmask, nrlWifiStaNetmask()));
     replaceToken(html, "{{WIFI_GATEWAY}}", wifiDisplayIp(config, config->wifi_gateway, nrlWifiStaGateway()));
     replaceToken(html, "{{WIFI_DNS}}", wifiDisplayIp(config, config->wifi_dns, nrlWifiStaDns()));
+    if (CELLULAR_4G_IsSupported()) {
+        Cellular4gConfig c4cfg = {};
+        Cellular4gStatus c4st = {};
+        CELLULAR_4G_GetConfig(&c4cfg);
+        CELLULAR_4G_GetStatus(&c4st);
+        char c4_ip[16] = "--";
+        if (c4st.ip_addr != 0u) {
+            nrlIpToString(c4st.ip_addr, c4_ip, sizeof(c4_ip));
+        }
+        std::string detail = (c4st.operator_name[0] != '\0' ? std::string(c4st.operator_name) : std::string("--")) +
+                             " · " + c4_ip;
+        if (c4st.rssi_dbm < 0) {
+            detail += " · " + fromI32(c4st.rssi_dbm) + " dBm";
+        }
+        std::string meta = "Model: " + std::string(c4st.model[0] ? c4st.model : "--") +
+                           " · IMEI: " + std::string(c4st.imei[0] ? c4st.imei : "--") +
+                           " · ICCID: " + std::string(c4st.iccid[0] ? c4st.iccid : "--");
+        replaceToken(html, "{{CELLULAR_4G_HIDDEN}}", "");
+        replaceToken(html, "{{CELLULAR_4G_STATE}}", htmlEscape(c4st.state[0] ? c4st.state : "--"));
+        replaceToken(html, "{{CELLULAR_4G_DETAIL}}", htmlEscape(detail.c_str()));
+        replaceToken(html, "{{CELLULAR_4G_META}}", htmlEscape(meta.c_str()));
+        replaceToken(html, "{{CELLULAR_4G_ENABLED_CHECKED}}", checkedAttr(c4cfg.enabled));
+        replaceToken(html, "{{CELLULAR_4G_PREFER_WIFI_CHECKED}}", checkedAttr(c4cfg.prefer_wifi));
+        replaceToken(html, "{{CELLULAR_4G_KEEP_AP_CHECKED}}", checkedAttr(c4cfg.keep_ap_on_4g));
+        replaceToken(html, "{{CELLULAR_4G_APN}}", htmlEscape(c4cfg.apn));
+    } else {
+        replaceToken(html, "{{CELLULAR_4G_HIDDEN}}", " hidden");
+        replaceToken(html, "{{CELLULAR_4G_STATE}}", "--");
+        replaceToken(html, "{{CELLULAR_4G_DETAIL}}", "--");
+        replaceToken(html, "{{CELLULAR_4G_META}}", "");
+        replaceToken(html, "{{CELLULAR_4G_ENABLED_CHECKED}}", "");
+        replaceToken(html, "{{CELLULAR_4G_PREFER_WIFI_CHECKED}}", "");
+        replaceToken(html, "{{CELLULAR_4G_KEEP_AP_CHECKED}}", "");
+        replaceToken(html, "{{CELLULAR_4G_APN}}", "");
+    }
     return html;
 }
 

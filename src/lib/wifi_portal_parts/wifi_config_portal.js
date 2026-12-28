@@ -45,6 +45,14 @@ const translations = {
         wifiPriorityUp: 'Up',
         wifiPriorityDown: 'Down',
         wifiNoSaved: 'No saved WiFi networks.',
+        cellular4gTitle: '4G Cellular (ML307R)',
+        cellular4gHint: 'Onboard 4G PPPoS link; works standalone or as WiFi failover.',
+        cellular4gEnable: 'Enable 4G Modem',
+        cellular4gPreferWifi: 'Prefer WiFi when both online',
+        cellular4gKeepAp: 'Keep Config AP active when online via 4G only',
+        cellular4gApn: 'APN (leave empty for carrier auto)',
+        cellular4gSave: 'Save 4G Settings',
+        cellular4gReconnect: 'Redial 4G',
         dhcp: 'DHCP',
         useDhcp: 'Use DHCP for station IP',
         wifiIp: 'WiFi IP',
@@ -404,6 +412,14 @@ const translations = {
         wifiPriorityUp: '上移',
         wifiPriorityDown: '下移',
         wifiNoSaved: '尚未保存 WiFi 热点。',
+        cellular4gTitle: '4G 蜂窝网络 (ML307R)',
+        cellular4gHint: '板载 4G PPPoS 联网，支持纯 4G 或 WiFi 断网自动切换。',
+        cellular4gEnable: '启用 4G 模组',
+        cellular4gPreferWifi: 'WiFi 与 4G 同时在线时优先走 WiFi',
+        cellular4gKeepAp: '仅 4G 在线时保留配置热点（方便手机访问 Web）',
+        cellular4gApn: 'APN（留空使用运营商自动配置）',
+        cellular4gSave: '保存 4G 设置',
+        cellular4gReconnect: '重新拨号',
         dhcp: 'DHCP',
         useDhcp: '联网地址使用 DHCP 自动获取',
         wifiIp: 'WiFi IP 地址',
@@ -2055,11 +2071,20 @@ Object.assign(translations.zh, {
       const wBarState = document.getElementById('wifi-bar-state');
       const wBarDetail = document.getElementById('wifi-bar-detail');
       if (wBarPill && wBarState && wBarDetail) {
-        if (s.sta_connected) {
+        if (s.wifi_connected) {
           setPillState(wBarPill, 'ok');
           wBarState.textContent = t('statusConnected');
           wBarDetail.textContent = (s.wifi_ssid || '--') + ' · ' + (s.sta_ip || '--') +
             (s.wifi_rssi ? ' · ' + s.wifi_rssi + ' dBm' : '');
+        } else if (s.cellular && s.cellular.connected) {
+          setPillState(wBarPill, 'ok');
+          wBarState.textContent = '4G ' + t('statusConnected');
+          wBarDetail.textContent = (s.cellular.operator || '4G') + ' · ' + (s.cellular.ip || '--') +
+            (s.cellular.rssi_dbm ? ' · ' + s.cellular.rssi_dbm + ' dBm' : '');
+        } else if (s.sta_connected) {
+          setPillState(wBarPill, 'ok');
+          wBarState.textContent = t('statusConnected');
+          wBarDetail.textContent = (s.sta_ip || '--');
         } else if (!s.wifi_enabled) {
           setPillState(wBarPill, '');
           wBarState.textContent = t('statusDisabled');
@@ -2068,6 +2093,25 @@ Object.assign(translations.zh, {
           setPillState(wBarPill, 'warn');
           wBarState.textContent = t('statusDisconnected');
           wBarDetail.textContent = (s.ap_active ? ('AP: ' + (s.ap_ssid || s.ap_ip)) : t('dashApOnly'));
+        }
+      }
+      if (s.cellular && s.cellular.supported) {
+        const cPill = document.getElementById('cell4g-pill');
+        const cState = document.getElementById('cell4g-state');
+        const cDetail = document.getElementById('cell4g-detail');
+        const cMeta = document.getElementById('cell4g-meta');
+        if (cPill && cState) {
+          setPillState(cPill, s.cellular.connected ? 'ok' : (s.cellular.enabled ? 'warn' : ''));
+          cState.textContent = s.cellular.state || '--';
+        }
+        if (cDetail) {
+          cDetail.textContent = (s.cellular.operator || '--') + ' · ' + (s.cellular.ip || '--') +
+            (s.cellular.rssi_dbm ? ' · ' + s.cellular.rssi_dbm + ' dBm' : '');
+        }
+        if (cMeta) {
+          cMeta.textContent = 'Model: ' + (s.cellular.model || '--') +
+            ' · IMEI: ' + (s.cellular.imei || '--') +
+            ' · ICCID: ' + (s.cellular.iccid || '--');
         }
       }
 

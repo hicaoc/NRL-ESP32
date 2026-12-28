@@ -14,6 +14,7 @@
 #include "../lib/heap_report.h"
 #include "../services/ai_assistant.h"
 #include "../services/aprs_service.h"
+#include "../services/cellular_ml307_service.h"
 #include "../services/cellular_rndis_service.h"
 #include "../services/cw_service.h"
 #include "../services/signaling_service.h"
@@ -572,6 +573,9 @@ static void initApp()
     logDramMark("ethernet");
     if (!CELLULAR_RNDIS_Init()) {
         ESP_LOGW(TAG, "USB RNDIS 4G initialization failed; Wi-Fi fallback remains available.");
+    }
+    if (!CELLULAR_4G_Init()) {
+        ESP_LOGW(TAG, "ML307R UART 4G initialization failed; Wi-Fi fallback remains available.");
     }
     logDramMark("usb4g");
 

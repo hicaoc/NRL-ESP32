@@ -1,0 +1,7 @@
+# Board-specific overrides for GEZIPAI_4G (ESP32-S3-AI-2E + ML307R-DL 4G LTE Cat.1).
+# Layered on top of sdkconfig.gezipai.defaults by scripts/build.py and CI.
+#
+# Note: ML307R-DL-MBRH0S01 uses OneMO's built-in TCP/UDP AT-socket stack
+# (AT+MIPCALL / AT+MIPOPEN / AT+MIPSEND / +MIPURC) over UART1 @921600 bps
+# instead of lwIP PPPoS, keeping Flash/RAM footprint lean.
+CONFIG_LWIP_PPP_SUPPORT=n

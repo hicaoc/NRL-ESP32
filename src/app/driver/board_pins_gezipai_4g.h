@@ -14,11 +14,17 @@
 #define NRL_PIN_GPS_RX          10
 #define NRL_PIN_GPS_TX          11
 
-// 4G-board buttons.
+// 4G-board buttons (verified against ESP32-S3-AI-2E reference config.h).
 #define NRL_HAS_USER_BUTTONS    1
-#define NRL_PIN_BTN_VOL_UP      8
-#define NRL_PIN_BTN_VOL_DOWN    18
+#define NRL_PIN_BTN_VOL_UP      18
+#define NRL_PIN_BTN_VOL_DOWN    8
 #define NRL_PIN_BTN_PTT         2
+
+// 3.5 mm headphone jack insert detect (PJ-320D on baseboard, active low).
+// When inserted, speaker PA (GPIO46) is muted while ES8311 OUTP/OUTN feeds
+// the headphone jack directly.
+#define NRL_PIN_EARPHONE_DET              16
+#define NRL_PIN_EARPHONE_DET_ACTIVE_LEVEL 0
 
 // Active-low status LEDs. IO42 is ML307 UART RX, so no AUDIO LED on 4G.
 #define NRL_PIN_LED_PTT         41
@@ -41,9 +47,10 @@
 #define NRL_HAS_SDCARD          0
 #define NRL_HAS_USB_HOST        0
 
-// I2C bus.
-#define NRL_PIN_I2C_SCL         44
-#define NRL_PIN_I2C_SDA         45
+// I2C bus (ESP32-S3-AI-2E core module: IO47=I2C_SCL, IO38=I2C_SDA;
+// pads 44/45 are module pin numbers, not ESP32 GPIO numbers).
+#define NRL_PIN_I2C_SCL         47
+#define NRL_PIN_I2C_SDA         38
 
 // ES8311/ES7210 I2S bus.
 #define NRL_PIN_I2S_MCLK        40
