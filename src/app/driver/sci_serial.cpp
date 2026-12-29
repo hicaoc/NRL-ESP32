@@ -4,6 +4,7 @@
 #include "external_radio.h"
 #include "serial_port_config.h"
 
+#include <driver/gpio.h>
 #include <driver/uart.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -91,6 +92,7 @@ extern "C" bool SCI_SERIAL_Init(void)
     return true;
 #endif
 
+    SciLock lock;
     SerialPortConfig serial{};
     SERIAL_PORT_CONFIG_Get(&serial);
     if (!serial.uart1_enabled) {
@@ -113,6 +115,7 @@ extern "C" bool SCI_SERIAL_Init(void)
 
 extern "C" void SCI_SERIAL_Stop(void)
 {
+    SciLock lock;
     stopDriver();
 }
 
@@ -174,6 +177,17 @@ extern "C" bool SCI_SERIAL_ApplyConfig(const uint32_t baud,
         uart_driver_delete(kSciPort);
         s_sci_driver_installed = false;
         return false;
+    }
+
+    // Detach any default peripheral/JTAG function (e.g. GPIO42 MTMS or
+    // GPIO43/44 U0TXD/U0RXD) before routing through the UART1 GPIO matrix,
+    // and pull RX up so a disconnected line never injects framing garbage.
+    if (serial.uart1_rx_pin >= 0) {
+        gpio_reset_pin(static_cast<gpio_num_t>(serial.uart1_rx_pin));
+        gpio_set_pull_mode(static_cast<gpio_num_t>(serial.uart1_rx_pin), GPIO_PULLUP_ONLY);
+    }
+    if (serial.uart1_tx_pin >= 0) {
+        gpio_reset_pin(static_cast<gpio_num_t>(serial.uart1_tx_pin));
     }
 
     if (uart_set_pin(kSciPort, serial.uart1_tx_pin, serial.uart1_rx_pin,

@@ -3,11 +3,12 @@
 
 #define NRL_PIN_BOOT_BUTTON     0
 
-// No SCI radio-control or GPS serial on this board: the 3188's SCI/GPS pins
-// are reused for the RGB status LEDs and the battery sense.
-#define NRL_PIN_SCI_RX          -1
-#define NRL_PIN_SCI_TX          -1
-#define NRL_HAS_SCI_SERIAL      0
+// SCI transparent serial defaults to header J1 (RX=IO44, TX=IO43), disabled
+// by default until enabled in Web /serial (where any free GPIO can also be
+// assigned). GPS UART2 remains unassigned (-1) by default.
+#define NRL_PIN_SCI_RX          44
+#define NRL_PIN_SCI_TX          43
+#define NRL_HAS_SCI_SERIAL      1
 #define NRL_PIN_GPS_RX          -1
 #define NRL_PIN_GPS_TX          -1
 

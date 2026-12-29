@@ -52,8 +52,8 @@ void applyDefaults()
     s_config.uart1_enabled = true;
     s_config.uart2_enabled = true;
 #elif NRL_BOARD == NRL_BOARD_BH4TDV_2900W
-    // No SCI/GPS serial hardware on this board; keep both ports off so the
-    // -1 pin defaults can never key a stray GPIO.
+    // UART1 SCI defaults to J1 (RX=44, TX=43) and stays disabled until the
+    // user explicitly enables it in Web /serial; UART2 GPS is off by default.
     s_config.uart1_enabled = false;
     s_config.uart2_enabled = false;
 #else
@@ -236,9 +236,9 @@ extern "C" void SERIAL_PORT_CONFIG_Init(void)
                 blob.uart2_baud, blob.uart2_data_bits,
                 blob.uart2_parity, blob.uart2_stop_bits,
             };
-#if NRL_BOARD == NRL_BOARD_BI4UMD
-            // Older BI4UMD builds persisted UART1 as unassigned. Migrate only
-            // that legacy value to the board's confirmed RX=2/TX=3 mapping.
+#if NRL_BOARD == NRL_BOARD_BI4UMD || NRL_BOARD == NRL_BOARD_BH4TDV_2900W
+            // Older BI4UMD / BH4TDV_2900W builds persisted UART1 as unassigned
+            // (-1/-1). Migrate that legacy value to the board's default pins.
             if (loaded.uart1_rx_pin < 0 && loaded.uart1_tx_pin < 0) {
                 loaded.uart1_rx_pin = NRL_PIN_SCI_RX;
                 loaded.uart1_tx_pin = NRL_PIN_SCI_TX;
