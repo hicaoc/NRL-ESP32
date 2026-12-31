@@ -96,15 +96,19 @@ bool AUDIO_IsAecDeferred(void);
 // channel. Takes effect immediately while the resident AFE keeps running.
 void AUDIO_SetAecReferenceSource(uint8_t source);
 
-// Software high-pass filter on captured mic audio (4th-order Butterworth IIR,
+// Software high-pass filters on 16 kHz PCM (4th-order Butterworth IIR,
 // ~200 Hz cutoff at 16 kHz). Strips DC offset and low-frequency rumble
-// before AEC / network uplink. Stateful: toggling resets the filter memory
-// to avoid a transient on the first frame.
+// independently on captured mic audio (before AEC / network uplink) and on
+// speaker output PCM (before AEC reference / I2S DAC write). Stateful:
+// toggling resets the respective filter memory to avoid a transient on the
+// first frame.
 void AUDIO_SetMicHpfEnabled(bool enabled);
 // Debug self-test: run synthetic DC and 8 kHz square-wave frames through the
-// mic HPF and report output RMS. Filter state is saved/restored.
+// 200 Hz HPF kernel and report output RMS on private local state.
 void AUDIO_MicHpfSelfTest(float *dc_out_rms, float *square_out_rms);
 bool AUDIO_GetMicHpfEnabled(void);
+void AUDIO_SetSpeakerHpfEnabled(bool enabled);
+bool AUDIO_GetSpeakerHpfEnabled(void);
 
 // Saturating software gain on PCM16 immediately after ADC/I2S capture.
 // `gain_milli` is 100..5000, where 1000 means 1.0x.

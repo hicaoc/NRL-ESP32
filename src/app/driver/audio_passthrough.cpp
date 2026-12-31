@@ -180,41 +180,98 @@ NRL_PSRAM_BSS static int16_t s_aec_network_ref[kFrameSamples * kAecNetworkRefDel
 static size_t s_aec_network_ref_head = 0;
 static size_t s_aec_network_ref_fill = 0;
 
-// Software 4th-order IIR high-pass filter (two RBJ biquads, Direct Form I) on
-// captured mic frames:
+// Software 4th-order IIR high-pass filter (two RBJ biquads, Direct Form I)
+// shared by captured mic frames and speaker output PCM frames:
 //   y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]
 // Coefficients are pre-computed for a 4th-order Butterworth response, cutoff
 // fc = 200 Hz, sample rate fs = 16000 Hz.
-constexpr float kMicHpf1B0 =  0.93097528f;
-constexpr float kMicHpf1B1 = -1.86195056f;
-constexpr float kMicHpf1B2 =  0.93097528f;
-constexpr float kMicHpf1A1 = -1.85907624f;
-constexpr float kMicHpf1A2 =  0.86482488f;
-constexpr float kMicHpf2B0 =  0.96935382f;
-constexpr float kMicHpf2B1 = -1.93870765f;
-constexpr float kMicHpf2B2 =  0.96935382f;
-constexpr float kMicHpf2A1 = -1.93571484f;
-constexpr float kMicHpf2A2 =  0.94170045f;
-static volatile bool s_mic_hpf_enabled = false;
-static volatile uint16_t s_mic_pcm_gain_milli = 1000u;
-static float s_mic_hpf1_x1 = 0.0f;
-static float s_mic_hpf1_x2 = 0.0f;
-static float s_mic_hpf1_y1 = 0.0f;
-static float s_mic_hpf1_y2 = 0.0f;
-static float s_mic_hpf2_x1 = 0.0f;
-static float s_mic_hpf2_x2 = 0.0f;
-static float s_mic_hpf2_y1 = 0.0f;
-static float s_mic_hpf2_y2 = 0.0f;
+constexpr float kHpf200Stage1B0 =  0.93097528f;
+constexpr float kHpf200Stage1B1 = -1.86195056f;
+constexpr float kHpf200Stage1B2 =  0.93097528f;
+constexpr float kHpf200Stage1A1 = -1.85907624f;
+constexpr float kHpf200Stage1A2 =  0.86482488f;
+constexpr float kHpf200Stage2B0 =  0.96935382f;
+constexpr float kHpf200Stage2B1 = -1.93870765f;
+constexpr float kHpf200Stage2B2 =  0.96935382f;
+constexpr float kHpf200Stage2A1 = -1.93571484f;
+constexpr float kHpf200Stage2A2 =  0.94170045f;
 
-static inline void mic_hpf_reset(void) {
-    s_mic_hpf1_x1 = 0.0f;
-    s_mic_hpf1_x2 = 0.0f;
-    s_mic_hpf1_y1 = 0.0f;
-    s_mic_hpf1_y2 = 0.0f;
-    s_mic_hpf2_x1 = 0.0f;
-    s_mic_hpf2_x2 = 0.0f;
-    s_mic_hpf2_y1 = 0.0f;
-    s_mic_hpf2_y2 = 0.0f;
+struct Hpf200State {
+    float x11;
+    float x12;
+    float y11;
+    float y12;
+    float x21;
+    float x22;
+    float y21;
+    float y22;
+};
+
+static volatile bool s_mic_hpf_enabled = false;
+static volatile bool s_mic_hpf_reset_pending = false;
+static Hpf200State s_mic_hpf_state = {};
+
+static volatile bool s_speaker_hpf_enabled = false;
+static volatile bool s_speaker_hpf_reset_pending = false;
+static Hpf200State s_speaker_hpf_state = {};
+
+static volatile uint16_t s_mic_pcm_gain_milli = 1000u;
+
+static inline void hpf200_reset(Hpf200State &st) {
+    st.x11 = 0.0f;
+    st.x12 = 0.0f;
+    st.y11 = 0.0f;
+    st.y12 = 0.0f;
+    st.x21 = 0.0f;
+    st.x22 = 0.0f;
+    st.y21 = 0.0f;
+    st.y22 = 0.0f;
+}
+
+static inline float hpf200_flush_subnormal(const float v) {
+    return (fabsf(v) < 1e-18f) ? 0.0f : v;
+}
+
+static inline void hpf200_apply(Hpf200State &st, int16_t *frame, const size_t count) {
+    if (frame == nullptr) {
+        return;
+    }
+    float x11 = st.x11;
+    float x12 = st.x12;
+    float y11 = st.y11;
+    float y12 = st.y12;
+    float x21 = st.x21;
+    float x22 = st.x22;
+    float y21 = st.y21;
+    float y22 = st.y22;
+    for (size_t i = 0; i < count; ++i) {
+        const float x = static_cast<float>(frame[i]);
+        const float y_stage1 = kHpf200Stage1B0 * x + kHpf200Stage1B1 * x11 + kHpf200Stage1B2 * x12
+                               - kHpf200Stage1A1 * y11 - kHpf200Stage1A2 * y12;
+        x12 = x11;
+        x11 = x;
+        y12 = y11;
+        y11 = y_stage1;
+
+        const float y = kHpf200Stage2B0 * y_stage1 + kHpf200Stage2B1 * x21 + kHpf200Stage2B2 * x22
+                        - kHpf200Stage2A1 * y21 - kHpf200Stage2A2 * y22;
+        x22 = x21;
+        x21 = y_stage1;
+        y22 = y21;
+        y21 = y;
+        int32_t out = static_cast<int32_t>(y);
+        if (out > INT16_MAX) { out = INT16_MAX; }
+        else if (out < INT16_MIN) { out = INT16_MIN; }
+        frame[i] = static_cast<int16_t>(out);
+    }
+    st.x11 = hpf200_flush_subnormal(x11);
+    st.x12 = hpf200_flush_subnormal(x12);
+    st.y11 = hpf200_flush_subnormal(y11);
+    st.y12 = hpf200_flush_subnormal(y12);
+    st.x21 = hpf200_flush_subnormal(x21);
+    st.x22 = hpf200_flush_subnormal(x22);
+    st.y21 = hpf200_flush_subnormal(y21);
+    st.y22 = hpf200_flush_subnormal(y22);
 }
 
 static volatile int32_t s_mic_pcm_gain_q10 = 1024;
@@ -234,42 +291,22 @@ static inline void mic_hpf_apply(int16_t *frame, const size_t count) {
     if (!s_mic_hpf_enabled || frame == nullptr) {
         return;
     }
-    float x11 = s_mic_hpf1_x1;
-    float x12 = s_mic_hpf1_x2;
-    float y11 = s_mic_hpf1_y1;
-    float y12 = s_mic_hpf1_y2;
-    float x21 = s_mic_hpf2_x1;
-    float x22 = s_mic_hpf2_x2;
-    float y21 = s_mic_hpf2_y1;
-    float y22 = s_mic_hpf2_y2;
-    for (size_t i = 0; i < count; ++i) {
-        const float x = static_cast<float>(frame[i]);
-        const float y_stage1 = kMicHpf1B0 * x + kMicHpf1B1 * x11 + kMicHpf1B2 * x12
-                               - kMicHpf1A1 * y11 - kMicHpf1A2 * y12;
-        x12 = x11;
-        x11 = x;
-        y12 = y11;
-        y11 = y_stage1;
-
-        const float y = kMicHpf2B0 * y_stage1 + kMicHpf2B1 * x21 + kMicHpf2B2 * x22
-                        - kMicHpf2A1 * y21 - kMicHpf2A2 * y22;
-        x22 = x21;
-        x21 = y_stage1;
-        y22 = y21;
-        y21 = y;
-        int32_t out = static_cast<int32_t>(y);
-        if (out > INT16_MAX) { out = INT16_MAX; }
-        else if (out < INT16_MIN) { out = INT16_MIN; }
-        frame[i] = static_cast<int16_t>(out);
+    if (s_mic_hpf_reset_pending) {
+        s_mic_hpf_reset_pending = false;
+        hpf200_reset(s_mic_hpf_state);
     }
-    s_mic_hpf1_x1 = x11;
-    s_mic_hpf1_x2 = x12;
-    s_mic_hpf1_y1 = y11;
-    s_mic_hpf1_y2 = y12;
-    s_mic_hpf2_x1 = x21;
-    s_mic_hpf2_x2 = x22;
-    s_mic_hpf2_y1 = y21;
-    s_mic_hpf2_y2 = y22;
+    hpf200_apply(s_mic_hpf_state, frame, count);
+}
+
+static inline void speaker_hpf_apply(int16_t *frame, const size_t count) {
+    if (!s_speaker_hpf_enabled || frame == nullptr) {
+        return;
+    }
+    if (s_speaker_hpf_reset_pending) {
+        s_speaker_hpf_reset_pending = false;
+        hpf200_reset(s_speaker_hpf_state);
+    }
+    hpf200_apply(s_speaker_hpf_state, frame, count);
 }
 
 static bool i2s_channel_is_enabled(const i2s_chan_handle_t channel) {
@@ -1085,6 +1122,7 @@ static void audio_passthrough_task(void *) {
             }
         }
 #endif
+        speaker_hpf_apply(playback_frame, kFrameSamples);
         aec_network_ref_push(playback_frame, kFrameSamples);
         if (!i2s_write_frame(playback_frame)) {
             vTaskDelay(pdMS_TO_TICKS(2));
@@ -1477,8 +1515,8 @@ extern "C" void AUDIO_SetAecReferenceSource(const uint8_t source) {
 
 extern "C" void AUDIO_SetMicHpfEnabled(const bool enabled) {
     if (s_mic_hpf_enabled != enabled) {
+        s_mic_hpf_reset_pending = true;
         s_mic_hpf_enabled = enabled;
-        mic_hpf_reset();
         ESP_LOGI(TAG, "mic HPF %s (4th-order Butterworth, fc=200Hz @ fs=%dHz)",
                  enabled ? "ENABLED" : "disabled", kSampleRate);
     }
@@ -1488,41 +1526,35 @@ extern "C" bool AUDIO_GetMicHpfEnabled(void) {
     return s_mic_hpf_enabled;
 }
 
+extern "C" void AUDIO_SetSpeakerHpfEnabled(const bool enabled) {
+    if (s_speaker_hpf_enabled != enabled) {
+        s_speaker_hpf_reset_pending = true;
+        s_speaker_hpf_enabled = enabled;
+        ESP_LOGI(TAG, "speaker HPF %s (4th-order Butterworth, fc=200Hz @ fs=%dHz)",
+                 enabled ? "ENABLED" : "disabled", kSampleRate);
+    }
+}
+
+extern "C" bool AUDIO_GetSpeakerHpfEnabled(void) {
+    return s_speaker_hpf_enabled;
+}
+
 extern "C" void AUDIO_MicHpfSelfTest(float *dc_out_rms, float *square_out_rms) {
     // Run on private local biquad state so live mic audio is never disturbed.
-    auto run_local = [](int16_t *buf, const size_t n, float (&st)[8]) {
-        float x11 = st[0], x12 = st[1], y11 = st[2], y12 = st[3];
-        float x21 = st[4], x22 = st[5], y21 = st[6], y22 = st[7];
-        for (size_t i = 0; i < n; ++i) {
-            const float x = static_cast<float>(buf[i]);
-            const float y1 = kMicHpf1B0 * x + kMicHpf1B1 * x11 + kMicHpf1B2 * x12
-                             - kMicHpf1A1 * y11 - kMicHpf1A2 * y12;
-            x12 = x11; x11 = x; y12 = y11; y11 = y1;
-            const float y = kMicHpf2B0 * y1 + kMicHpf2B1 * x21 + kMicHpf2B2 * x22
-                            - kMicHpf2A1 * y21 - kMicHpf2A2 * y22;
-            x22 = x21; x21 = y1; y22 = y21; y21 = y;
-            int32_t out = static_cast<int32_t>(y);
-            if (out > INT16_MAX) out = INT16_MAX;
-            else if (out < INT16_MIN) out = INT16_MIN;
-            buf[i] = static_cast<int16_t>(out);
-        }
-        st[0] = x11; st[1] = x12; st[2] = y11; st[3] = y12;
-        st[4] = x21; st[5] = x22; st[6] = y21; st[7] = y22;
-    };
     int16_t buf[kFrameSamples];
-    float st[8] = {};
+    Hpf200State st = {};
     float acc = 0.0f;
     for (int rep = 0; rep < 20; ++rep) {
         for (size_t i = 0; i < kFrameSamples; ++i) buf[i] = 2000;
-        run_local(buf, kFrameSamples, st);
+        hpf200_apply(st, buf, kFrameSamples);
     }
     for (size_t i = 0; i < kFrameSamples; ++i) acc += static_cast<float>(buf[i]) * static_cast<float>(buf[i]);
     if (dc_out_rms != nullptr) *dc_out_rms = sqrtf(acc / static_cast<float>(kFrameSamples));
 
-    memset(st, 0, sizeof(st));
+    hpf200_reset(st);
     for (int rep = 0; rep < 20; ++rep) {
         for (size_t i = 0; i < kFrameSamples; ++i) buf[i] = (i & 1u) ? 8000 : -8000;
-        run_local(buf, kFrameSamples, st);
+        hpf200_apply(st, buf, kFrameSamples);
     }
     acc = 0.0f;
     for (size_t i = 0; i < kFrameSamples; ++i) acc += static_cast<float>(buf[i]) * static_cast<float>(buf[i]);

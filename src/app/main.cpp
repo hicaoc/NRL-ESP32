@@ -295,10 +295,12 @@ static void applyPendingAudioConfig()
                                 config->adceq_b1,
                                 config->adceq_b2);
         AUDIO_SetMicHpfEnabled(config->mic_hpf_enabled);
+        AUDIO_SetSpeakerHpfEnabled(config->speaker_hpf_enabled);
     }
 #else
     if (const ExternalRadioConfig *config = EXTERNAL_RADIO_GetConfig()) {
         AUDIO_SetMicHpfEnabled(config->mic_hpf_enabled);
+        AUDIO_SetSpeakerHpfEnabled(config->speaker_hpf_enabled);
     }
 #endif
 }

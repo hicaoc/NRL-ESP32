@@ -211,7 +211,10 @@ struct PersistedExternalRadioConfig {
     int8_t vox_close_db;
     uint16_t vox_attack_ms;
     uint16_t vox_hang_ms;
-    uint8_t vox_reserved;
+    // Repurposed from the unused vox_reserved byte to avoid changing the NVS
+    // blob size or breaking historical migrations. Older blobs wrote 0 here,
+    // which reads as default OFF under kPersistedFlagOff=1 / kPersistedFlagOn=2.
+    uint8_t speaker_hpf_enabled;
     // Squelch-polarity extension, appended after the VOX extension without a
     // config version bump. bit0 = sql1_active_level, bit1 = sql2_active_level.
     // Blobs written before this byte existed are one byte shorter and load
@@ -608,6 +611,7 @@ static void applyDefaultAudioConfig(void)
     s_config.aec_reference_source = defaultAecReferenceSource();
     s_config.ai_noise_enabled = false;
     s_config.mic_hpf_enabled = true;
+    s_config.speaker_hpf_enabled = false;
     s_config.voice_mix_enabled = false;
     s_config.bt_enabled = false;
     s_config.wifi_enabled = true;
@@ -704,6 +708,7 @@ static void applyAudioConfigToCodec(void)
     // The mic HPF is a pure-software filter (no I2C registers involved), so
     // it is pushed to the codec driver separately from ES8311_ApplyAudioConfig.
     AUDIO_SetMicHpfEnabled(s_config.mic_hpf_enabled);
+    AUDIO_SetSpeakerHpfEnabled(s_config.speaker_hpf_enabled);
     AUDIO_SetMicPcmGain(s_config.mic_pcm_gain_milli);
 }
 
@@ -1086,6 +1091,7 @@ static bool loadPersistedConfig(void)
         s_config.aec_reference_source = defaultAecReferenceSource();
         s_config.ai_noise_enabled = false;
         s_config.mic_hpf_enabled = true;
+        s_config.speaker_hpf_enabled = false;
         s_config.bt_enabled = false;
     }
     // Restore ADC registers for v9+ (which already migrated to ADC_SCALE=4 and
@@ -1147,12 +1153,14 @@ static bool loadPersistedConfig(void)
         s_config.vox_close_db = persisted.vox_close_db;
         s_config.vox_attack_ms = persisted.vox_attack_ms;
         s_config.vox_hang_ms = persisted.vox_hang_ms;
+        s_config.speaker_hpf_enabled = persisted.speaker_hpf_enabled == kPersistedFlagOn;
     } else {
         s_config.vox_enabled = false;
         s_config.vox_open_db = kDefaultVoxOpenDb;
         s_config.vox_close_db = kDefaultVoxCloseDb;
         s_config.vox_attack_ms = kDefaultVoxAttackMs;
         s_config.vox_hang_ms = kDefaultVoxHangMs;
+        s_config.speaker_hpf_enabled = false;
     }
     if (has_sql_extension) {
         s_config.sql1_active_level = persisted.sql_active_levels & 0x01U;
@@ -1264,6 +1272,7 @@ static bool savePersistedConfig(void)
     persisted.vox_close_db = s_config.vox_close_db;
     persisted.vox_attack_ms = s_config.vox_attack_ms;
     persisted.vox_hang_ms = s_config.vox_hang_ms;
+    persisted.speaker_hpf_enabled = s_config.speaker_hpf_enabled ? kPersistedFlagOn : kPersistedFlagOff;
     persisted.sql_active_levels = (s_config.sql1_active_level & 0x01U) |
                                   ((s_config.sql2_active_level & 0x01U) << 1);
     persisted.ptt2_active_level = s_config.ptt2_active_level & 0x01U;
@@ -2222,6 +2231,17 @@ bool EXTERNAL_RADIO_SetMicHpfEnabled(const bool enabled, const bool persist)
     EXTERNAL_RADIO_Init();
     s_config.mic_hpf_enabled = enabled;
     AUDIO_SetMicHpfEnabled(enabled);
+    if (persist) {
+        return savePersistedConfig();
+    }
+    return true;
+}
+
+bool EXTERNAL_RADIO_SetSpeakerHpfEnabled(const bool enabled, const bool persist)
+{
+    EXTERNAL_RADIO_Init();
+    s_config.speaker_hpf_enabled = enabled;
+    AUDIO_SetSpeakerHpfEnabled(enabled);
     if (persist) {
         return savePersistedConfig();
     }

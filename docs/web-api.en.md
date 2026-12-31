@@ -204,7 +204,7 @@ Include `ajax=1` for JSON response.
 
 **NRL Parameters**: `server_host`, `server_port` (`1..65535`), `callsign`, `callsign_ssid` (`0..255`), `channel` (`0..7`), `voice_codec` (`0`=G.711, `1`=Opus), `voice_payload_bytes` (`160..500`), `ptt_timeout` (`5..3600`), `tail_suppress_ms` (`0..5000`).
 
-**Audio / VOX / Hardware Parameters**: `mic_volume` (`0..255`), `mic_pcm_gain` (`0.1..5.0`), `line_out_volume` (`0..255`), `aec_enabled`, `aec_reference_source` (`0`=network playback, `1`=second mic), `ai_noise_enabled`, `mic_hpf_enabled`, `vox_enabled`, `vox_open_db`, `vox_close_db`, `vox_attack_ms`, `vox_hang_ms`, `sql1_active_level`, `sql2_active_level`, `ptt2_active_level`, `ptt_output_select`, `battery_actual_mv`, `battery_cal_milli`, `audio_reset_defaults=1`.
+**Audio / VOX / Hardware Parameters**: `mic_volume` (`0..255`), `mic_pcm_gain` (`0.1..5.0`), `line_out_volume` (`0..255`), `aec_enabled`, `aec_reference_source` (`0`=network playback, `1`=second mic), `ai_noise_enabled`, `mic_hpf_enabled`, `speaker_hpf_enabled`, `vox_enabled`, `vox_open_db`, `vox_close_db`, `vox_attack_ms`, `vox_hang_ms`, `sql1_active_level`, `sql2_active_level`, `ptt2_active_level`, `ptt_output_select`, `battery_actual_mv`, `battery_cal_milli`, `audio_reset_defaults=1`.
 
 ---
 

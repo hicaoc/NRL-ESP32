@@ -101,10 +101,13 @@ struct ExternalRadioConfig {
     bool aec_enabled;
     bool ai_noise_enabled;
     uint8_t aec_reference_source;
-    // Software high-pass filter on captured mic audio (1-pole IIR,
-    // ~200 Hz cutoff at 8 kHz). Strips DC offset and low-frequency rumble
+    // Software high-pass filter on captured mic audio (4th-order Butterworth IIR,
+    // ~200 Hz cutoff at 16 kHz). Strips DC offset and low-frequency rumble
     // before AEC / network uplink. See AUDIO_SetMicHpfEnabled().
     bool mic_hpf_enabled;
+    // Software high-pass filter on speaker output PCM (same 200 Hz cutoff at
+    // 16 kHz), applied before AEC reference / DAC playback. Defaults OFF.
+    bool speaker_hpf_enabled;
     // false = arbitration (priority + 300 ms tail holdoff: one network voice
     // source owns the speaker at a time); true = sample-sum mix of NRL/FMO/
     // ESP-NOW/AI voice streams.
@@ -220,6 +223,9 @@ bool EXTERNAL_RADIO_SetAiNoiseEnabled(bool enabled, bool persist);
 // Software microphone high-pass filter (~200 Hz cutoff). Takes effect
 // immediately on the running passthrough task; no codec restart needed.
 bool EXTERNAL_RADIO_SetMicHpfEnabled(bool enabled, bool persist);
+// Software speaker output PCM high-pass filter (~200 Hz cutoff). Takes effect
+// immediately on the running passthrough task; no codec restart needed.
+bool EXTERNAL_RADIO_SetSpeakerHpfEnabled(bool enabled, bool persist);
 // Speaker policy when several network voice streams (NRL/FMO/ESP-NOW/AI) are
 // live at once: false = arbitration (priority + tail holdoff), true = mix.
 bool EXTERNAL_RADIO_SetVoiceMixEnabled(bool enabled, bool persist);

@@ -231,7 +231,7 @@ ESP32 侧使用 `esp_http_server`（端口 `80`），第三方界面开发需遵
 | `mic_pcm_gain` | `0.1..5.0`（软件 PCM 增益倍率） |
 | `line_out_volume` | `0..255`（扬声器/线路输出音量） |
 | `aec_enabled` / `aec_reference_source` | 回声消除开关（`0`=网络下行参考，`1`=双麦参考） |
-| `ai_noise_enabled` / `mic_hpf_enabled` | AI 降噪（NSNET2）/ 200 Hz 软件高通 |
+| `ai_noise_enabled` / `mic_hpf_enabled` / `speaker_hpf_enabled` | AI 降噪（NSNET2）/ 麦克风输入 200 Hz 软件高通 / 扬声器输出 PCM 200 Hz 软件高通（默认关闭） |
 | `vox_enabled` / `vox_open_db` / `vox_close_db` / `vox_attack_ms` / `vox_hang_ms` | 声控发射参数 |
 | `sql1_active_level` / `sql2_active_level` / `ptt2_active_level` / `ptt_output_select` | 外接电台 SQL/PTT 极性与输出选择 |
 | `battery_actual_mv` / `battery_cal_milli` | 电池电压实测校准（仅带电池检测板卡） |
